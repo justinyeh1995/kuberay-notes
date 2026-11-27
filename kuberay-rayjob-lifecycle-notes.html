@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RayJob Lifecycle</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+TC:wght@400;500;700&display=swap">
+<style>
+  :root {
+    --bg: #F3F6F6;
+    --surface: #FFFFFF;
+    --ink: #14232B;
+    --muted: #55676F;
+    --rule: #D3DDDE;
+    --accent: #0B7A75;
+    --accent-soft: #DDF0EE;
+    --warn: #A94A16;
+    --warn-soft: #F7E6DB;
+    --code-bg: #E8EFEF;
+    --font-body: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0E191E;
+      --surface: #142229;
+      --ink: #E2ECEE;
+      --muted: #93A5AC;
+      --rule: #26383F;
+      --accent: #4FC3BB;
+      --accent-soft: #123A3A;
+      --warn: #F0965E;
+      --warn-soft: #3A2417;
+      --code-bg: #1A2B32;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0E191E;
+    --surface: #142229;
+    --ink: #E2ECEE;
+    --muted: #93A5AC;
+    --rule: #26383F;
+    --accent: #4FC3BB;
+    --accent-soft: #123A3A;
+    --warn: #F0965E;
+    --warn-soft: #3A2417;
+    --code-bg: #1A2B32;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-body);
+    font-size: 16px;
+    line-height: 1.75;
+    padding-inline: 16px;
+    padding-block: 40px 72px;
+  }
+  main { max-width: 760px; margin-inline: auto; }
+  h1, h2, h3 { text-wrap: balance; line-height: 1.3; }
+  h1 { font-size: 2rem; font-weight: 700; margin: 0 0 8px; }
+  h2 { font-size: 1.3rem; font-weight: 700; margin: 56px 0 12px; padding-top: 24px; border-top: 1px solid var(--rule); }
+  h3 { font-size: 1.05rem; font-weight: 700; margin: 28px 0 6px; }
+  p { margin: 0 0 14px; max-width: 68ch; }
+  a { color: var(--accent); text-underline-offset: 3px; }
+  a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  code { font-family: var(--font-mono); font-size: 0.86em; background: var(--code-bg); padding: 1px 6px; border-radius: 4px; }
+  ul, ol { padding-left: 1.3em; margin: 0 0 14px; max-width: 68ch; }
+  li { margin-bottom: 6px; }
+
+  .meta { font-family: var(--font-mono); font-size: 0.78rem; color: var(--muted); letter-spacing: 0.02em; margin-bottom: 24px; }
+  .eyebrow { font-family: var(--font-mono); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); margin: 0 0 8px; }
+
+  .verdict { background: var(--accent-soft); border-radius: 6px; padding: 18px 20px; margin: 20px 0 8px; }
+  .verdict p:last-child, .verdict ul:last-child { margin-bottom: 0; }
+  .verdict strong { color: var(--accent); }
+
+  .q { font-weight: 700; margin: 32px 0 6px; }
+  .q::before { content: "Q  "; font-family: var(--font-mono); font-size: 0.78rem; color: var(--accent); letter-spacing: 0.06em; }
+
+  pre { background: var(--code-bg); border-radius: 6px; padding: 14px 16px; overflow-x: auto; margin: 0 0 16px; font-size: 0.82rem; line-height: 1.6; }
+  pre code { background: none; padding: 0; font-size: inherit; }
+  .cap { font-family: var(--font-mono); font-size: 0.74rem; color: var(--muted); margin: 0 0 6px; }
+
+  .tablewrap { overflow-x: auto; margin: 8px 0 16px; border: 1px solid var(--rule); border-radius: 6px; background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; min-width: 560px; font-size: 0.88rem; line-height: 1.55; }
+  th, td { text-align: left; vertical-align: top; padding: 10px 14px; border-bottom: 1px solid var(--rule); }
+  th { font-family: var(--font-mono); font-weight: 500; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+  tr:last-child td { border-bottom: none; }
+
+  .note { border-left: 3px solid var(--warn); background: var(--warn-soft); padding: 12px 16px; margin: 16px 0; border-radius: 0 6px 6px 0; }
+  .note p:last-child, .note ul:last-child { margin-bottom: 0; }
+
+  @media (max-width: 480px) {
+    h1 { font-size: 1.6rem; }
+    body { padding-block: 28px 56px; }
+  }
+
+</style>
+</head>
+<body>
+<main>
+  <p class="eyebrow">RayJob controller · 狀態機</p>
+  <h1>RayJob Lifecycle</h1>
+  <p class="meta">整理自 2026-11-27 review PR #5491(SelectedRayClusterSuspended)時的問答 · 行號對照 <code>ray-operator/controllers/ray/rayjob_controller.go</code> · 相關筆記:<a href="kuberay-finalizer-reconcile-notes.html">Finalizer Reconcile Notes</a> · <a href="kuberay-finalizers.html">KubeRay Finalizer Deletion Flow</a></p>
+
+  <div class="verdict">
+    <p><strong>一句話:</strong>RayJob 的狀態存在 <code>Status.JobDeploymentStatus</code>,每次 reconcile 只依目前狀態走 <code>switch</code> 的一個 case、往前推一步,寫回 status 就結束,下一輪再接著走。</p>
+    <ul>
+      <li>主線:<strong>New → Initializing → (Waiting) → Running → Complete / Failed</strong>。</li>
+      <li>終態只有 <code>Complete</code> 和 <code>Failed</code>,<strong>沒有 Terminating</strong>。</li>
+      <li>RayJob 是使用者建立的,reconciler 只<strong>讀</strong>它;reconciler 會建立的是 RayCluster(非 clusterSelector 模式)和 submitter Job。</li>
+      <li><code>Waiting</code> 只有 InteractiveMode 會經過,主要使用者是 <code>kubectl ray job submit</code>。</li>
+    </ul>
+  </div>
+
+  <h2>1. 一次 reconcile 的骨架</h2>
+  <p>不管在哪個狀態,每次 <code>Reconcile</code> 都依序做這幾件事:</p>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>順序</th><th>做什麼</th><th>行號</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td><code>r.Get</code> 從 informer cache 讀出 RayJob(讀,不是建立)</td><td><code>:94-95</code></td></tr>
+        <tr><td>2</td><td><code>spec.managedBy</code> 是外部 controller 就跳過</td><td><code>:107</code></td></tr>
+        <tr><td>3</td><td>有 <code>deletionTimestamp</code>:job 還沒結束就 <code>StopJob</code>,然後移除 finalizer(不管 StopJob 成功與否)</td><td><code>:112-139</code></td></tr>
+        <tr><td>4</td><td>驗證 metadata / spec / status,失敗直接變 <code>ValidationFailed</code></td><td><code>:145</code></td></tr>
+        <tr><td>5</td><td><code>switch Status.JobDeploymentStatus</code>,走對應的 case</td><td><code>:165</code></td></tr>
+        <tr><td>6</td><td><code>checkBackoffLimitAndUpdateStatusIfNeeded</code>:計 Failed/Succeeded 次數,決定要不要轉 <code>Retrying</code></td><td><code>:458</code></td></tr>
+        <tr><td>7</td><td><code>updateRayJobStatus</code> 寫回 status(整個 controller 只有兩處會寫 status,另一處是第 4 步)</td><td><code>:458</code> 之後</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>case 裡的檢查都寫成 <code>if shouldUpdate := checkXxxAndUpdateStatusIfNeeded(...); shouldUpdate { break }</code>:helper 只改記憶體裡的 status,<code>break</code> 跳出 switch 後由第 6、7 步統一寫回。</p>
+
+  <h2>2. 狀態圖</h2>
+<pre><code>New ──► Initializing ──► (Waiting, 只有 InteractiveMode) ──► Running ──► Complete
+             │                                                   │
+             └──────────────► Failed ◄───────────────────────────┘
+                (deadline、suspended cluster)               (job 失敗、各種 timeout)
+
+旁支:
+  spec.suspend=true:  Initializing/Running ──► Suspending ──► Suspended ──► New
+  backoffLimit 重試:  Failed ──► Retrying ──► New
+  任何一輪驗證失敗:  ──► ValidationFailed</code></pre>
+  <p>所有值定義在 <code>apis/ray/v1/rayjob_types.go:49-58</code>。<code>New</code> 的值是空字串 <code>""</code>,也就是剛建立、還沒有 status 的 RayJob。<code>IsJobDeploymentTerminal</code> 只認 <code>Complete</code> 和 <code>Failed</code>(<code>:63-64</code>)。</p>
+
+  <h2>3. 每個狀態做什麼</h2>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>狀態</th><th>主要動作</th><th>出口</th></tr></thead>
+      <tbody>
+        <tr><td><code>New</code><br><code>:166</code></td><td>加 finalizer;<code>spec.suspend</code> 就直接 Suspended;否則 <code>initRayJobStatusIfNeed</code> 決定 <code>JobId</code> 和 <code>RayClusterName</code></td><td>Initializing / Suspended</td></tr>
+        <tr><td><code>Initializing</code><br><code>:186</code></td><td>檢查 suspend、activeDeadline、preRunningDeadline → batch scheduler → <code>getOrCreateRayClusterInstance</code> → (PR #5491)檢查 selected cluster 是否 suspended → 等 cluster Ready、拿 dashboard URL → K8sJobMode 建 submitter Job</td><td>Waiting / Running / Failed / Suspending</td></tr>
+        <tr><td><code>Waiting</code><br><code>:250</code></td><td>只檢查 preRunningDeadline,等使用者填 <code>spec.jobId</code></td><td>Running / Failed</td></tr>
+        <tr><td><code>Running</code><br><code>:262</code></td><td>檢查 suspend、deadline、grace period、status-check timeout → get cluster → 檢查 submitter → 用 dashboard <code>GetJobInfo</code> 同步 job 狀態</td><td>Complete / Failed / Suspending</td></tr>
+        <tr><td><code>Suspending</code> / <code>Retrying</code><br><code>:379</code></td><td>刪 cluster 和 submitter Job,等刪乾淨才清空 status</td><td>Suspended / New</td></tr>
+        <tr><td><code>Suspended</code><br><code>:424</code></td><td><code>spec.suspend</code> 變回 false 就回到 New</td><td>New</td></tr>
+        <tr><td><code>Complete</code> / <code>Failed</code><br><code>:433</code></td><td>依 deletion strategy / <code>shutdownAfterJobFinishes</code> 清資源;沒設定就結束</td><td>(終態)</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>4. New → Initializing:先定名字,下一輪才碰 RayCluster</h2>
+  <p><code>New</code> 這一輪<strong>不會</strong>去找或建立 RayCluster,只呼叫 <code>initRayJobStatusIfNeed</code>(<code>:898</code>):</p>
+  <ul>
+    <li>有 clusterSelector:<code>RayClusterName</code> 取 <code>ray.io/cluster</code> 的值(<code>:916-917</code>)。</li>
+    <li>沒有:<code>GenerateRayClusterName</code> 產生新名字(<code>:919</code>)。</li>
+    <li>狀態改成 <code>Initializing</code>(<code>:926</code>),寫回 status,這輪結束。</li>
+  </ul>
+  <p>原因寫在 <code>:182-183</code>:先把 <code>JobId</code> 和 <code>RayClusterName</code> 存進 status,之後每一輪都用同一個名字,避免重複建立 cluster 或重複送出 job。</p>
+  <p>下一輪進 <code>Initializing</code>,<code>getOrCreateRayClusterInstance</code>(<code>:958</code>)用 <code>Status.RayClusterName</code> 組 NamespacedName(<code>common/association.go:171</code>)去 <code>Get</code>:</p>
+  <ul>
+    <li><strong>clusterSelector 找不到</strong>:回傳錯誤、發 <code>RayClusterNotFound</code> Warning event,<strong>不建立</strong>(<code>:967-970</code>)。RayJob 留在 Initializing 一直重試,cluster 之後出現就會繼續。</li>
+    <li><strong>非 clusterSelector 找不到</strong>:建立 RayCluster(<code>:974-992</code>)。</li>
+  </ul>
+
+  <h2>5. Waiting 與 InteractiveMode</h2>
+  <p>InteractiveMode 是公開的 API 值(<code>rayjob_types.go:86</code>、<code>:264</code>,有 sample <code>ray-job.interactive-mode.yaml</code>),意思是「KubeRay 不送 job,等使用者送完再提供 submission ID」。operator 自己從不會選它。</p>
+  <p>實務上主要使用者是 <code>kubectl ray job submit</code>,它規定 RayJob 必須是 InteractiveMode(<code>kubectl-plugin/pkg/cmd/job/job_submit.go:259-260</code>):</p>
+  <ol>
+    <li>建立 InteractiveMode 的 RayJob(<code>:349</code>)。</li>
+    <li>等 operator 把 cluster 準備好,RayJob 經過 Initializing 進 Waiting。</li>
+    <li>plugin 產生 submission ID 寫進 <code>spec.jobId</code>(<code>:376</code>、<code>:397</code>),再 <code>ray job submit</code>。</li>
+    <li>operator 在 Waiting 看到 <code>spec.jobId</code>,轉到 Running(<code>rayjob_controller.go:261</code>)。</li>
+  </ol>
+  <p>所以 Waiting 等的是<strong>使用者</strong>,不是 cluster。cluster 健康時它也一樣會無限期等,這是設計,不是卡住。</p>
+
+  <h2>6. Running:job 怎麼結束</h2>
+  <p>正常情況每輪用 dashboard <code>GetJobInfo</code> 拿 Ray job 狀態;job 到終態(K8sJobMode 還要 submitter 也結束)就轉 <code>Complete</code>,job 是 FAILED 就轉 <code>Failed</code>(reason <code>AppFailed</code>)。</p>
+  <p>dashboard 連不上(例如 head pod 不見了)時,有兩個計時器:</p>
+  <ul>
+    <li><strong>status-check timeout</strong>:第一次非 BadRequest 的錯誤由 <code>recordJobStatusCheckFailure</code>(<code>:1358</code>)記下 <code>JobStatusCheckFailureStartTime</code>;超過 300 秒(<code>DEFAULT_RAYJOB_STATUS_CHECK_TIMEOUT_SECONDS</code>,<code>utils/constant.go:299</code>)由 <code>:1369</code> 轉 Failed,reason <code>JobStatusCheckTimeoutExceeded</code>。</li>
+    <li><strong>submitter finished timeout</strong>(K8sJobMode):submitter Job 結束後 30 秒(<code>DefaultSubmitterFinishedTimeout</code>,<code>:40</code>)job 還沒到終態,由 <code>:1296</code> 轉 Failed,reason <code>JobDeploymentStatusTransitionGracePeriodExceeded</code>。</li>
+  </ul>
+  <p>哪個先到期就用哪個 reason。</p>
+
+  <h2>7. 終態與刪除</h2>
+  <ul>
+    <li><code>Complete</code> / <code>Failed</code> 之後只做清理(deletion strategy、<code>shutdownAfterJobFinishes</code>),不再推進狀態。</li>
+    <li><code>kubectl</code> 顯示的 <strong>Terminating</strong> 是物件有了 <code>deletionTimestamp</code>、在等 finalizer,<strong>不是</strong> <code>JobDeploymentStatus</code>。它在 switch 之前處理(<code>:112</code>):job 未結束就呼叫 <code>StopJob</code>,然後一定移除 finalizer(<code>:132</code>)。</li>
+  </ul>
+
+  <h2>8. clusterSelector 模式的特殊之處</h2>
+  <p>clusterSelector = RayJob 用使用者自己管的現成 RayCluster,RayJob 不擁有它。驗證擋掉了兩條旁支:</p>
+  <ul>
+    <li>不能 <code>spec.suspend</code>(<code>utils/validation.go:640</code>)→ 走不到 Suspending。</li>
+    <li>不能 <code>backoffLimit</code>(<code>validation.go:655</code>)→ 走不到 Retrying。</li>
+    <li>不能用會刪 cluster 的 deletion policy(<code>validation.go:897</code>、<code>:1029-1034</code>)→ job 結束不會刪 cluster。</li>
+  </ul>
+  <p>所以實際只會經過 <strong>New → Initializing → (Waiting) → Running → Complete / Failed</strong>。</p>
+
+  <h3>PR #5491:selected cluster 被 suspend</h3>
+  <p>修之前:selected cluster 有 <code>spec.suspend</code> 或 <code>spec.idleSuspend</code> 時永遠不會 Ready,RayJob 在 Initializing 無聲地等下去。修之後:<code>getOrCreate</code> 之後、檢查 <code>DashboardURL</code> 之前(<code>:214</code>)檢查,直接轉 Failed,reason <code>SelectedRayClusterSuspended</code>。</p>
+  <ul>
+    <li>看的是 <code>spec</code> 不是 <code>status</code>:正在恢復的 cluster(spec 已改 false、status 還是 Suspended)會繼續等;spec 剛改 true、還沒處理的會直接 fail。</li>
+    <li>直接 fail 而不是等:idle-suspended 的 cluster 設計上由平台團隊手動恢復,再重新送 job;送 job 不會喚醒 cluster。</li>
+    <li>只放在 Initializing 夠用:Suspending/Retrying 走不到;Waiting 本來就在等使用者;Running 時被 suspend 會由第 6 節的 timeout 結束,只是 reason 比較籠統。</li>
+  </ul>
+
+  <div class="note">
+    <p><strong>Running 時 cluster 被 suspend 或刪除,誰會做這件事?</strong></p>
+    <ul>
+      <li><strong>人工 suspend / 刪除</strong>:算誤用。正確順序是先讓 RayJob 結束或刪掉它(finalizer 會 StopJob,需要 cluster 還在),再刪 cluster。先刪 cluster 的話,Running 的 RayJob 在 <code>getOrCreate</code>(<code>:283</code>)拿到 NotFound 就提前 return,status-check 計時器永遠不會開始,會一直停在 Running。</li>
+      <li><strong>Kueue preemption</strong>:Kueue 用 <code>spec.suspend</code> 管 RayCluster,搶佔時會設成 true,不是 job 擁有者做的。這是唯一比較實際的非人工情況;要不要在 Running 也加快速失敗,留待之後評估。</li>
+      <li><strong>autoscaler 的 idleSuspend</strong>:只在沒有 driver 時觸發,理論上不會在 job 執行中發生;是否有 race(例如 job 還在 PENDING)要看 Ray autoscaler,KubeRay 這邊無法確認。</li>
+    </ul>
+  </div>
+
+  <h2>9. 我原本以為 vs 實際</h2>
+  <p class="q">RayJob reconcile 是先建 RayJob instance,再用 getOrCreateRayCluster 看 cluster 存不存在?</p>
+  <p>RayJob 不是 reconciler 建的,<code>&amp;rayv1.RayJob{}</code> 加 <code>r.Get</code> 是從 cache 讀出使用者 apply 的物件。而且兩件事不在同一輪:New 這輪只決定名字,下一輪(Initializing)才呼叫 <code>getOrCreateRayClusterInstance</code>。</p>
+
+  <p class="q">生命週期是 New → Initializing → Waiting → Running → Terminating?</p>
+  <p>沒有 Terminating,終態是 Complete / Failed。Waiting 只有 InteractiveMode 會經過。Terminating 是 kubectl 對有 <code>deletionTimestamp</code> 的物件的顯示,不是狀態。</p>
+
+  <p class="q">InteractiveMode 是系統內部用的?</p>
+  <p>它是公開 API,但主要使用者是 <code>kubectl ray job submit</code>,很少人手寫。operator 自己不會用。</p>
+
+  <p class="q">clusterSelector + InteractiveMode,cluster 被 suspend 時 Waiting 會卡住?</p>
+  <p>不算。Waiting 等的是使用者填 <code>spec.jobId</code>,cluster 健康時也一樣會等;使用者送 job 時就會發現 dashboard 連不上。</p>
+</main>
+</body>
+</html>
