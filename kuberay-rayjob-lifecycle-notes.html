@@ -132,6 +132,51 @@
   </div>
   <p>case 裡的檢查都寫成 <code>if shouldUpdate := checkXxxAndUpdateStatusIfNeeded(...); shouldUpdate { break }</code>:helper 只改記憶體裡的 status,<code>break</code> 跳出 switch 後由第 6、7 步統一寫回。</p>
 
+  <h3>寫 status:只有關鍵欄位變了才送出</h3>
+  <ul>
+    <li><code>updateRayJobStatus</code> 呼叫 <code>r.Status().Update</code>(<code>:951</code>),送 PUT 到 RayJob 的 <strong>status subresource</strong>;apiserver 檢查 <code>resourceVersion</code> 後寫進 etcd。送出這個請求本身就是更新。走 status subresource,請求裡夾帶的 spec 改動會被忽略。</li>
+    <li>只有 <code>JobStatus</code>、<code>JobDeploymentStatus</code>、<code>RayClusterStatus</code>、<code>JobStatusCheckFailureStartTime</code> 之一有變才送出(<code>:930-955</code>)。<code>Reason</code>、<code>Message</code>、<code>Failed</code> 計數只會跟著一起寫,自己變了不會觸發寫入(<code>:939-940</code> 的註解)。PR #5491 把 <code>JobDeploymentStatus</code> 改成 Failed,所以 reason 和 message 會一起存進去。</li>
+    <li>寫入後 apiserver 透過 watch 推回 informer cache,因為 <code>For(&amp;rayv1.RayJob{})</code>(<code>:877</code>)會再觸發 reconcile;另外每輪結尾都回傳 <code>RequeueAfter: 3s</code>(<code>:38</code>)。</li>
+    <li>controller 有 <code>Owns(&amp;rayv1.RayCluster{})</code>(<code>:878</code>),但 clusterSelector 的 cluster 沒有 ownerReference,它被 suspend <strong>不會</strong>觸發 RayJob reconcile。RayJob 靠 3 秒的 requeue 輪詢才發現。</li>
+  </ul>
+
+  <h3>讀走 cache,寫直連 apiserver</h3>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>介面</th><th>用途</th><th>例子</th></tr></thead>
+      <tbody>
+        <tr><td>informer cache</td><td>讀 K8s 物件</td><td><code>r.Get(ctx, ..., rayJobInstance)</code>(<code>:95</code>)、<code>getOrCreate</code> 讀 RayCluster(<code>:964</code>)</td></tr>
+        <tr><td>apiserver(直連)</td><td>寫 K8s 物件、發 event</td><td><code>r.Status().Update</code>、<code>r.Create(rayCluster)</code>、<code>Recorder.Eventf</code></td></tr>
+        <tr><td>Ray dashboard HTTP</td><td>跟 Ray cluster 本身溝通</td><td><code>GetJobInfo</code>、<code>StopJob</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <ul>
+    <li><code>r.Get</code> / <code>r.List</code> 讀本地 cache,cache 靠 watch 跟 apiserver 同步;<code>Create</code> / <code>Update</code> / <code>Patch</code> / <code>Delete</code> 不經過 cache,寫完要等 watch 事件回來 cache 才更新。</li>
+    <li><strong>KubeRay 的 cache 有範圍</strong>(<code>main.go:260-302</code>、<code>internal/managercache/cache.go:22-40</code>):只看 watch 的 namespace;<code>batchv1.Job</code> 只快取有 KubeRay <code>created-by</code> label 的;<code>Pod</code> 只快取有 Ray node type label 的。不符合的物件用 <code>r.Get</code> 會拿到 NotFound,要讀 cache 外的資料得用 APIReader(<code>cache.go:46</code>)。</li>
+    <li><strong>cache 可能是舊的</strong>:剛寫完馬上 <code>r.Get</code> 可能讀到舊版本,所以 KubeRay 需要 <code>resourceVersion</code> 檢查和 expectations(見 <a href="kuberay-resourceversion-guard-notes.html">resourceVersion Guard Notes</a>、<a href="kuberay-issue5495-headpod-expectation-race-notes.html">Issue 5495</a>)。對 PR #5491 來說,從 cache 讀 cluster 的 <code>spec.suspend</code> 稍晚一點、再加 3 秒 requeue,不影響正確性。</li>
+  </ul>
+
+  <h3>contributor 什麼時候會碰到 managercache</h3>
+  <p>很少。<code>internal/managercache/</code> 到 2026-11 只有 4 個 commit,每次都有特定原因:</p>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>PR</th><th>為什麼改</th></tr></thead>
+      <tbody>
+        <tr><td>#4761(2026-05)</td><td>為 Pod 加 label selector,降低 operator 記憶體用量(整個叢集的 Pod 全快取太大)</td></tr>
+        <tr><td>#4802</td><td>只改註解</td></tr>
+        <tr><td>#5300 / #5501(2026-10~11)</td><td>NodeLabelDelivery 要讀 Node,加 Node cache 並用 transform 只留 metadata(見 <a href="kuberay-node-label-delivery-notes.html">Node Label Delivery</a>)</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>大部分 bug fix 和 feature(包括 PR #5491)只在 controller 裡 <code>r.Get</code> / <code>r.List</code>,不用碰它。會碰到的三種情況:</p>
+  <ol>
+    <li><strong>新增一種要讀的資源</strong>(Node、Event 等目前沒看的物件):除了 RBAC,還要確認 cache 涵蓋得到,否則照 <code>cache.go:46</code> 改用 APIReader。</li>
+    <li><strong>建立 Pod / Job 漏了 label</strong>:最容易踩的坑。cache 只收有 <code>created-by</code> label 的 Job 和有 Ray node type label 的 Pod;漏了的話 operator 自己 <code>r.Get</code> 拿到 NotFound,每一輪都以為「還沒建」而重複建立。</li>
+    <li><strong><code>r.Get</code> 回 NotFound,但 <code>kubectl get</code> 看得到</strong>:第一個懷疑 cache 範圍。</li>
+  </ol>
+  <p>記住「cache 有過濾,建立的 Pod/Job 要帶 label」就夠了,遇到上面情況再打開來看。</p>
+
   <h2>2. 狀態圖</h2>
 <pre><code>New ──► Initializing ──► (Waiting, 只有 InteractiveMode) ──► Running ──► Complete
              │                                                   │
@@ -217,6 +262,25 @@
     <li>只放在 Initializing 夠用:Suspending/Retrying 走不到;Waiting 本來就在等使用者;Running 時被 suspend 會由第 6 節的 timeout 結束,只是 reason 比較籠統。</li>
   </ul>
 
+  <h3>為什麼 New 不用檢查 idleSuspend</h3>
+  <ul>
+    <li><strong>New 不碰 cluster</strong>:<code>New</code>(<code>:166</code>)只加 finalizer、看 RayJob 自己的 <code>spec.suspend</code>、決定名字,不會 <code>Get</code> RayCluster。下一輪 Initializing 在 <code>getOrCreate</code> 之後檢查(<code>:214</code>),已經是最早能檢查的時間點。</li>
+    <li><strong>兩種 suspend 不是同一個欄位</strong>,RayJob 的 spec 沒有 <code>idleSuspend</code>:</li>
+  </ul>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>欄位</th><th>屬於誰</th><th>誰設定</th></tr></thead>
+      <tbody>
+        <tr><td><code>RayJob.spec.suspend</code>(New 在 <code>:176</code> 看的)</td><td>RayJob</td><td>使用者 / Kueue,暫停 job</td></tr>
+        <tr><td><code>RayCluster.spec.suspend</code></td><td>RayCluster</td><td>使用者 / Kueue</td></tr>
+        <tr><td><code>RayCluster.spec.idleSuspend</code>(<code>raycluster_types.go:28</code>)</td><td>RayCluster</td><td>autoscaler,cluster 閒置時</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <ul>
+    <li><strong>RayJob 自己建的 cluster 不會被 idle suspend</strong>:驗證禁止 RayJob 的 <code>rayClusterSpec</code> 設 <code>idleTerminationOptions</code>(<code>utils/validation.go:688-689</code>),所以只有 clusterSelector 指到的「別人的」cluster 才可能有 <code>idleSuspend</code>。這也是 PR 只檢查 clusterSelector 模式的原因。</li>
+  </ul>
+
   <div class="note">
     <p><strong>Running 時 cluster 被 suspend 或刪除,誰會做這件事?</strong></p>
     <ul>
@@ -238,6 +302,9 @@
 
   <p class="q">clusterSelector + InteractiveMode,cluster 被 suspend 時 Waiting 會卡住?</p>
   <p>不算。Waiting 等的是使用者填 <code>spec.jobId</code>,cluster 健康時也一樣會等;使用者送 job 時就會發現 dashboard 連不上。</p>
+
+  <p class="q">有了 spec.idleSuspend,New 是不是也要檢查?</p>
+  <p>不用。New 不讀 RayCluster;RayJob 沒有 <code>idleSuspend</code> 欄位;RayJob 自己建的 cluster 也不能開 idle termination。見第 8 節。</p>
 </main>
 </body>
 </html>

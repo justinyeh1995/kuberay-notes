@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Expectations History</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+TC:wght@400;500;700&display=swap">
+<style>
+  :root {
+    --bg: #F3F6F6;
+    --surface: #FFFFFF;
+    --ink: #14232B;
+    --muted: #55676F;
+    --rule: #D3DDDE;
+    --accent: #0B7A75;
+    --accent-soft: #DDF0EE;
+    --warn: #A94A16;
+    --warn-soft: #F7E6DB;
+    --code-bg: #E8EFEF;
+    --font-body: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0E191E;
+      --surface: #142229;
+      --ink: #E2ECEE;
+      --muted: #93A5AC;
+      --rule: #26383F;
+      --accent: #4FC3BB;
+      --accent-soft: #123A3A;
+      --warn: #F0965E;
+      --warn-soft: #3A2417;
+      --code-bg: #1A2B32;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0E191E;
+    --surface: #142229;
+    --ink: #E2ECEE;
+    --muted: #93A5AC;
+    --rule: #26383F;
+    --accent: #4FC3BB;
+    --accent-soft: #123A3A;
+    --warn: #F0965E;
+    --warn-soft: #3A2417;
+    --code-bg: #1A2B32;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-body);
+    font-size: 16px;
+    line-height: 1.75;
+    padding-inline: 16px;
+    padding-block: 40px 72px;
+  }
+  main { max-width: 760px; margin-inline: auto; }
+  h1, h2, h3 { text-wrap: balance; line-height: 1.3; }
+  h1 { font-size: 2rem; font-weight: 700; margin: 0 0 8px; }
+  h2 { font-size: 1.3rem; font-weight: 700; margin: 56px 0 12px; padding-top: 24px; border-top: 1px solid var(--rule); }
+  h3 { font-size: 1.05rem; font-weight: 700; margin: 28px 0 6px; }
+  p { margin: 0 0 14px; max-width: 68ch; }
+  a { color: var(--accent); text-underline-offset: 3px; }
+  a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  code { font-family: var(--font-mono); font-size: 0.86em; background: var(--code-bg); padding: 1px 6px; border-radius: 4px; }
+  ul, ol { padding-left: 1.3em; margin: 0 0 14px; max-width: 68ch; }
+  li { margin-bottom: 6px; }
+
+  .meta { font-family: var(--font-mono); font-size: 0.78rem; color: var(--muted); letter-spacing: 0.02em; margin-bottom: 24px; }
+  .eyebrow { font-family: var(--font-mono); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); margin: 0 0 8px; }
+
+  .verdict { background: var(--accent-soft); border-radius: 6px; padding: 18px 20px; margin: 20px 0 8px; }
+  .verdict p:last-child, .verdict ul:last-child { margin-bottom: 0; }
+  .verdict strong { color: var(--accent); }
+
+  .q { font-weight: 700; margin: 32px 0 6px; }
+  .q::before { content: "Q  "; font-family: var(--font-mono); font-size: 0.78rem; color: var(--accent); letter-spacing: 0.06em; }
+
+  pre { background: var(--code-bg); border-radius: 6px; padding: 14px 16px; overflow-x: auto; margin: 0 0 16px; font-size: 0.82rem; line-height: 1.6; }
+  pre code { background: none; padding: 0; font-size: inherit; }
+  .cap { font-family: var(--font-mono); font-size: 0.74rem; color: var(--muted); margin: 0 0 6px; }
+
+  .tablewrap { overflow-x: auto; margin: 8px 0 16px; border: 1px solid var(--rule); border-radius: 6px; background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; min-width: 560px; font-size: 0.88rem; line-height: 1.55; }
+  th, td { text-align: left; vertical-align: top; padding: 10px 14px; border-bottom: 1px solid var(--rule); }
+  th { font-family: var(--font-mono); font-weight: 500; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+  tr:last-child td { border-bottom: none; }
+
+  .note { border-left: 3px solid var(--warn); background: var(--warn-soft); padding: 12px 16px; margin: 16px 0; border-radius: 0 6px 6px 0; }
+  .note p:last-child, .note ul:last-child { margin-bottom: 0; }
+
+  @media (max-width: 480px) {
+    h1 { font-size: 1.6rem; }
+    body { padding-block: 28px 56px; }
+  }
+
+</style>
+</head>
+<body>
+<main>
+  <p class="eyebrow">RayCluster controller · expectations</p>
+  <h1>Expectations History</h1>
+  <p class="meta">整理自 2026-11-27 的問答 · 對照 KubeRay git log 與 PR #2150 描述 · 相關筆記:<a href="kuberay-rayjob-lifecycle-notes.html">RayJob Lifecycle</a> · <a href="kuberay-issue5495-headpod-expectation-race-notes.html">Issue 5495 Head Pod Expectation Race</a> · <a href="kuberay-resourceversion-guard-notes.html">resourceVersion Guard Notes</a></p>
+
+  <div class="verdict">
+    <p><strong>一句話:</strong>expectations 是 <strong>PR #2150</strong>(不是 2500)加進來的,用來處理 informer cache 讀到舊資料:剛建立或刪除 Pod,下一輪 reconcile 從 cache 還看不到,於是重複建立或多刪。</p>
+    <ul>
+      <li>commit <code>a4d7dd026</code>,2024-11-25 合併,作者 Eikykun,從開 PR 到合併約半年。</li>
+      <li>做法參考 k8s <code>controller_utils.go</code> 的 ControllerExpectations(ReplicaSet 用的)和 OpenKruise 的 expectations。</li>
+      <li>只有 <strong>RayCluster controller</strong> 使用,RayJob 沒有。</li>
+    </ul>
+  </div>
+
+  <h2>1. 時間線</h2>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>時間</th><th>事件</th></tr></thead>
+      <tbody>
+        <tr><td>2022-11</td><td>issue <strong>#715</strong>「RayCluster controller operator does not handle stale informer cache」:剛建立或刪除 Pod,下一輪從 cache 還讀不到。已關閉。</td></tr>
+        <tr><td>2024-02</td><td>issue <strong>#1936</strong>「Ray cluster terminates more worker pods than the amount of replica scale down requested」:同一個問題在縮容時的表現,刪掉的 Pod 比要求的多。截至 2026-11 仍是 open。</td></tr>
+        <tr><td>2024-05 → 2024-11</td><td><strong>PR #2150</strong> 同時處理 #715 和 #1936。新增 <code>controllers/ray/expectations/scale_expectations.go</code>(178 行)和測試,改 <code>raycluster_controller.go</code>,在 Pod 建立或刪除後確保下一輪 reconcile 看到預期的狀態。commit message 是空的,說明都在 PR 描述裡。</td></tr>
+        <tr><td>2025-05</td><td>#3543:補上縮容時 expectations 的測試。</td></tr>
+        <tr><td>2025-09</td><td>#4039:instance 為 nil 時,刪除 <code>rayClusterScaleExpectation</code> 改用 request 物件。</td></tr>
+        <tr><td>2025-12</td><td>#4209:讓檢查 expectations 更有效率。</td></tr>
+        <tr><td>2026-01</td><td>#4185:<code>upgradeStrategy: Recreate</code> 刪除所有 Pod 後,也呼叫 <code>rayClusterScaleExpectation.Delete</code> 清掉 expectation。</td></tr>
+        <tr><td>2026-11</td><td>issue 5495:head Pod 的 expectation race(見 <a href="kuberay-issue5495-headpod-expectation-race-notes.html">Issue 5495</a>)。</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>2. 範圍:只有 RayCluster 用</h2>
+  <p>在 <code>controllers/ray/</code> 裡只有 <code>raycluster_controller.go</code> 呼叫 expectations。RayJob 用的是另一種防重複的做法:<code>New</code> 這一輪先把 <code>RayClusterName</code> 和 <code>JobId</code> 寫進 status,下一輪才建立 RayCluster(見 <a href="kuberay-rayjob-lifecycle-notes.html">RayJob Lifecycle</a> 第 4 節)。</p>
+  <p>兩者處理的都是「cache 讀到舊資料而重複動作」,但做法不同:</p>
+  <ul>
+    <li><strong>RayJob</strong>:要建的東西只有一個,名字固定,寫進 status 後每一輪都用同一個名字。</li>
+    <li><strong>RayCluster</strong>:Pod 名字是隨機產生的,而且一次可能建好幾個或刪好幾個,所以要在記憶體裡記下「我剛做了什麼」,等 cache 看到之後才相信 cache。</li>
+  </ul>
+
+  <h2>3. 接下來要讀的:機制</h2>
+  <p>還沒對照程式碼。下次先自己回答這三題,再用 <code>scale_expectations.go</code> 和 <code>raycluster_controller.go</code> 的行號對照:</p>
+  <ol>
+    <li>建立 Pod 的時候,expectations 記下了什麼?</li>
+    <li>下一輪 reconcile 進來時,它檢查什麼?</li>
+    <li>什麼時候才算「滿足」?</li>
+  </ol>
+  <div class="note">
+    <p>issue 5495 筆記已經寫過 <code>IsSatisfied</code> 和 expectations 用的 <code>cache.NewIndexer</code>(只是 indexer,沒有 watch),回答前可以先翻一下。</p>
+  </div>
+</main>
+</body>
+</html>
