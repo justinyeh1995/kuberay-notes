@@ -102,7 +102,7 @@
 <main>
   <p class="eyebrow">KubeRay PR #5491 · RayJob clusterSelector × Kueue</p>
   <h1>PR 5491 Kueue Test</h1>
-  <p class="meta">整理自 2026-11-29 · PR <a href="https://github.com/kuberay-project/kuberay/pull/5491">#5491</a> · review <a href="https://github.com/kuberay-project/kuberay/pull/5491#issuecomment-7243247294">CheyuWu 的留言</a> · issue <a href="https://github.com/kuberay-project/kuberay/issues/5476">#5476</a> · branch <code>fix/rayjob-fail-on-suspended-selected-cluster</code></p>
+  <p class="meta">整理自 2026-11-29 · PR <a href="https://github.com/kuberay-project/kuberay/pull/5491">#5491</a> · review <a href="https://github.com/kuberay-project/kuberay/pull/5491#issuecomment-7243247294">CheyuWu 的留言</a> · issue <a href="https://github.com/kuberay-project/kuberay/issues/5476">#5476</a> · branch <code>fix/rayjob-fail-on-suspended-selected-cluster</code> · 相關筆記:<a href="kuberay-rayjob-lifecycle-notes.html">RayJob Lifecycle</a></p>
 
   <div class="verdict">
     <p><strong>一句話:</strong>RayCluster 只要帶 <code>kueue.x-k8s.io/queue-name</code> label,Kueue 的 webhook 就會把 <code>spec.suspend</code> 設成 <code>true</code>,等 admit 之後才改回 <code>false</code>。PR 的 <code>checkSelectedClusterSuspendedAndUpdateStatusIfNeeded</code> 剛好在這段空檔讀到 <code>suspend=true</code>,就把 RayJob 判成 <code>Failed</code>,而且之後不會再恢復。</p>
