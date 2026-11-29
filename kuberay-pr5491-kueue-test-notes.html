@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PR 5491 Kueue Test</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+TC:wght@400;500;700&display=swap">
+<style>
+  :root {
+    --bg: #F3F6F6;
+    --surface: #FFFFFF;
+    --ink: #14232B;
+    --muted: #55676F;
+    --rule: #D3DDDE;
+    --accent: #0B7A75;
+    --accent-soft: #DDF0EE;
+    --warn: #A94A16;
+    --warn-soft: #F7E6DB;
+    --code-bg: #E8EFEF;
+    --font-body: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0E191E;
+      --surface: #142229;
+      --ink: #E2ECEE;
+      --muted: #93A5AC;
+      --rule: #26383F;
+      --accent: #4FC3BB;
+      --accent-soft: #123A3A;
+      --warn: #F0965E;
+      --warn-soft: #3A2417;
+      --code-bg: #1A2B32;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0E191E;
+    --surface: #142229;
+    --ink: #E2ECEE;
+    --muted: #93A5AC;
+    --rule: #26383F;
+    --accent: #4FC3BB;
+    --accent-soft: #123A3A;
+    --warn: #F0965E;
+    --warn-soft: #3A2417;
+    --code-bg: #1A2B32;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-body);
+    font-size: 16px;
+    line-height: 1.75;
+    padding-inline: 16px;
+    padding-block: 40px 72px;
+  }
+  main { max-width: 760px; margin-inline: auto; }
+  h1, h2, h3 { text-wrap: balance; line-height: 1.3; }
+  h1 { font-size: 2rem; font-weight: 700; margin: 0 0 8px; }
+  h2 { font-size: 1.3rem; font-weight: 700; margin: 56px 0 12px; padding-top: 24px; border-top: 1px solid var(--rule); }
+  h3 { font-size: 1.05rem; font-weight: 700; margin: 28px 0 6px; }
+  p { margin: 0 0 14px; max-width: 68ch; }
+  a { color: var(--accent); text-underline-offset: 3px; }
+  a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  code { font-family: var(--font-mono); font-size: 0.86em; background: var(--code-bg); padding: 1px 6px; border-radius: 4px; }
+  ul, ol { padding-left: 1.3em; margin: 0 0 14px; max-width: 68ch; }
+  li { margin-bottom: 6px; }
+
+  .meta { font-family: var(--font-mono); font-size: 0.78rem; color: var(--muted); letter-spacing: 0.02em; margin-bottom: 24px; }
+  .eyebrow { font-family: var(--font-mono); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); margin: 0 0 8px; }
+
+  .verdict { background: var(--accent-soft); border-radius: 6px; padding: 18px 20px; margin: 20px 0 8px; }
+  .verdict p:last-child, .verdict ul:last-child { margin-bottom: 0; }
+  .verdict strong { color: var(--accent); }
+
+  .q { font-weight: 700; margin: 32px 0 6px; }
+  .q::before { content: "Q  "; font-family: var(--font-mono); font-size: 0.78rem; color: var(--accent); letter-spacing: 0.06em; }
+
+  pre { background: var(--code-bg); border-radius: 6px; padding: 14px 16px; overflow-x: auto; margin: 0 0 16px; font-size: 0.82rem; line-height: 1.6; }
+  pre code { background: none; padding: 0; font-size: inherit; }
+  .cap { font-family: var(--font-mono); font-size: 0.74rem; color: var(--muted); margin: 0 0 6px; }
+
+  .tablewrap { overflow-x: auto; margin: 8px 0 16px; border: 1px solid var(--rule); border-radius: 6px; background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; min-width: 560px; font-size: 0.88rem; line-height: 1.55; }
+  th, td { text-align: left; vertical-align: top; padding: 10px 14px; border-bottom: 1px solid var(--rule); }
+  th { font-family: var(--font-mono); font-weight: 500; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+  tr:last-child td { border-bottom: none; }
+
+  .note { border-left: 3px solid var(--warn); background: var(--warn-soft); padding: 12px 16px; margin: 16px 0; border-radius: 0 6px 6px 0; }
+  .note p:last-child, .note ul:last-child { margin-bottom: 0; }
+
+  @media (max-width: 480px) {
+    h1 { font-size: 1.6rem; }
+    body { padding-block: 28px 56px; }
+  }
+
+</style>
+</head>
+<body>
+<main>
+  <p class="eyebrow">KubeRay PR #5491 · RayJob clusterSelector × Kueue</p>
+  <h1>PR 5491 Kueue Test</h1>
+  <p class="meta">整理自 2026-11-29 · PR <a href="https://github.com/kuberay-project/kuberay/pull/5491">#5491</a> · review <a href="https://github.com/kuberay-project/kuberay/pull/5491#issuecomment-7243247294">CheyuWu 的留言</a> · issue <a href="https://github.com/kuberay-project/kuberay/issues/5476">#5476</a> · branch <code>fix/rayjob-fail-on-suspended-selected-cluster</code></p>
+
+  <div class="verdict">
+    <p><strong>一句話:</strong>RayCluster 只要帶 <code>kueue.x-k8s.io/queue-name</code> label,Kueue 的 webhook 就會把 <code>spec.suspend</code> 設成 <code>true</code>,等 admit 之後才改回 <code>false</code>。PR 的 <code>checkSelectedClusterSuspendedAndUpdateStatusIfNeeded</code> 剛好在這段空檔讀到 <code>suspend=true</code>,就把 RayJob 判成 <code>Failed</code>,而且之後不會再恢復。</p>
+    <ul>
+      <li><strong>情境 A:</strong>quota 夠,RayCluster 和 RayJob 一起 apply。master 會等 cluster ready 後正常跑完,PR 幾乎每次都失敗。</li>
+      <li><strong>情境 B:</strong>quota 不夠,cluster 在 queue 裡排隊。照錯誤訊息說的「Resume the RayCluster」手動改 <code>suspend=false</code>,Kueue 會立刻改回去。</li>
+      <li><strong>對照組:</strong>沒有 Kueue label、手動設 <code>suspend: true</code> 的 cluster,PR 應該還是要馬上失敗(#5476 原本要修的情況)。</li>
+    </ul>
+  </div>
+
+  <h2>0. 建 cluster、build operator</h2>
+<pre><code>kind create cluster --name kueue-test
+
+cd ray-operator
+# 先 build PR branch(之後換 master 再做一次來比較)
+git checkout fix/rayjob-fail-on-suspended-selected-cluster
+make docker-image IMG=kuberay/operator:pr5491
+kind load docker-image kuberay/operator:pr5491 --name kueue-test
+make deploy IMG=kuberay/operator:pr5491
+kubectl get deploy -A | grep kuberay     # 確認 operator 在哪個 namespace
+kubectl -n default rollout status deploy/kuberay-operator</code></pre>
+
+  <h2>1. 安裝 Kueue</h2>
+  <p>要在 KubeRay CRD 裝好<strong>之後</strong>再裝,Kueue 啟動時才會開啟 Ray 的 integration。</p>
+<pre><code>KUEUE_VERSION=v0.x.y   # 換成 https://github.com/kubernetes-sigs/kueue/releases 最新版
+kubectl apply --server-side -f https://github.com/kubernetes-sigs/kueue/releases/download/${KUEUE_VERSION}/manifests.yaml
+kubectl -n kueue-system rollout status deploy/kueue-controller-manager</code></pre>
+  <p>確認 <code>ray.io/raycluster</code> 有在 frameworks 裡:</p>
+<pre><code>kubectl -n kueue-system get cm kueue-manager-config -o yaml | grep -A15 frameworks</code></pre>
+  <div class="note">
+    <p>如果沒有,在 <code>integrations.frameworks</code> 底下加 <code>- "ray.io/raycluster"</code>,再重啟 <code>kueue-controller-manager</code>。如果 Kueue 比 KubeRay CRD 先裝,也要重啟。</p>
+  </div>
+
+  <h2>2. 建 queue</h2>
+  <p class="cap">queues.yaml</p>
+<pre><code>apiVersion: kueue.x-k8s.io/v1beta1
+kind: ResourceFlavor
+metadata:
+  name: default-flavor
+---
+apiVersion: kueue.x-k8s.io/v1beta1
+kind: ClusterQueue
+metadata:
+  name: cq
+spec:
+  namespaceSelector: {}
+  resourceGroups:
+  - coveredResources: ["cpu", "memory"]
+    flavors:
+    - name: default-flavor
+      resources:
+      - name: cpu
+        nominalQuota: 4
+      - name: memory
+        nominalQuota: 8Gi
+---
+apiVersion: kueue.x-k8s.io/v1beta1
+kind: LocalQueue
+metadata:
+  name: lq
+  namespace: default
+spec:
+  clusterQueue: cq</code></pre>
+<pre><code>kubectl apply -f queues.yaml</code></pre>
+  <p>如果你的 Kueue 版本只提供 <code>v1beta2</code>,就把 apiVersion 換掉。</p>
+
+  <h2>3. Workload:Kueue 管的 RayCluster + clusterSelector RayJob</h2>
+  <p>只有 RayCluster 加 queue label。RayJob 如果用 <code>clusterSelector</code> 又帶 queue label,會被 Kueue 的 RayJob webhook 擋掉。</p>
+  <p class="cap">race.yaml</p>
+<pre><code>apiVersion: ray.io/v1
+kind: RayCluster
+metadata:
+  name: kueue-rc
+  labels:
+    kueue.x-k8s.io/queue-name: lq
+spec:
+  headGroupSpec:
+    rayStartParams: {}
+    template:
+      spec:
+        containers:
+        - name: ray-head
+          image: rayproject/ray:2.52.0
+          resources:
+            requests: {cpu: "1", memory: 2Gi}
+            limits:   {cpu: "1", memory: 2Gi}
+  workerGroupSpecs:
+  - groupName: wg
+    replicas: 1
+    minReplicas: 1
+    maxReplicas: 1
+    rayStartParams: {}
+    template:
+      spec:
+        containers:
+        - name: ray-worker
+          image: rayproject/ray:2.52.0
+          resources:
+            requests: {cpu: "1", memory: 2Gi}
+            limits:   {cpu: "1", memory: 2Gi}
+---
+apiVersion: ray.io/v1
+kind: RayJob
+metadata:
+  name: selector-job
+spec:
+  entrypoint: python -c "import ray; ray.init(); print(ray.cluster_resources())"
+  clusterSelector:
+    ray.io/cluster: kueue-rc</code></pre>
+
+  <h2>4. 情境 A:quota 夠,一起 apply(race)</h2>
+<pre><code>kubectl apply -f race.yaml
+kubectl get raycluster kueue-rc -o jsonpath='{.spec.suspend}{"\n"}'   # 一開始 true,之後 false
+kubectl get workloads                                                # ADMITTED=True
+kubectl get rayjob selector-job -w
+kubectl get rayjob selector-job -o jsonpath='{.status.jobDeploymentStatus} {.status.reason}{"\n"}{.status.message}{"\n"}'</code></pre>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>Build</th><th>預期結果</th></tr></thead>
+      <tbody>
+        <tr><td>master</td><td><code>Initializing</code> → <code>Running</code> → <code>Complete</code></td></tr>
+        <tr><td>PR</td><td><code>Failed</code> / <code>SelectedRayClusterSuspended</code>(就是這個 bug)。<code>kueue-rc</code> 變成 <code>ready</code> 之後還是 <code>Failed</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>跑 5 次左右(每次之間 <code>kubectl delete -f race.yaml</code>),看發生的頻率。operator log 裡找這行:</p>
+<pre><code>kubectl logs deploy/kuberay-operator | grep "selected by clusterSelector is suspended"</code></pre>
+
+  <h2>5. 情境 B:quota 不夠,cluster 在 queue 裡等</h2>
+<pre><code>kubectl patch clusterqueue cq --type=json \
+  -p='[{"op":"replace","path":"/spec/resourceGroups/0/flavors/0/resources/0/nominalQuota","value":"1"}]'
+kubectl apply -f race.yaml
+kubectl get workloads        # QUOTA RESERVED / ADMITTED 都是空的</code></pre>
+  <ul>
+    <li>RayJob 失敗,訊息寫著「Resume the RayCluster…」。</li>
+    <li>照訊息做:<code>kubectl patch raycluster kueue-rc --type=merge -p '{"spec":{"suspend":false}}'</code>,再用 <code>kubectl get raycluster kueue-rc -o jsonpath='{.spec.suspend}'</code> 看,Kueue 已經改回 <code>true</code>。所以這個提示對 Kueue 管的 cluster 是錯的。</li>
+    <li>把 quota 改回 4。Kueue admit 之後 cluster 變成 <code>ready</code>。master 上等待中的 RayJob 會開始跑,PR 上還是 <code>Failed</code>。</li>
+  </ul>
+
+  <h2>6. 對照組:一般的 suspended cluster(沒有 Kueue label)</h2>
+  <p>把 RayCluster 的 <code>kueue.x-k8s.io/queue-name</code> label 拿掉,設 <code>spec.suspend: true</code>。確認 PR 在這裡還是會用 <code>SelectedRayClusterSuspended</code> 讓 RayJob 失敗。這是 #5476 的情況,也是 PR 本來要修的。</p>
+
+  <h2>7. 修法要決定的事</h2>
+  <ul>
+    <li>Kueue 管的 cluster(有 <code>kueue.x-k8s.io/queue-name</code> label,或有對應的 Workload)只是暫時 suspend。檢查應該跳過它們繼續等,或分開處理。</li>
+    <li>不要第一次 reconcile 就判失敗:<code>suspend=true</code> 時可以繼續等,或是等過一段 grace period / <code>preRunningDeadlineSeconds</code> 再失敗。</li>
+    <li>改掉「Resume the RayCluster」的提示:<code>suspend</code> 由 queue 控制時,這句話是錯的。</li>
+    <li>加 e2e 或 unit test:有 Kueue label 且 <code>suspend=true</code> 的 RayCluster,不能讓 RayJob 失敗。</li>
+  </ul>
+
+  <h2>清理</h2>
+<pre><code>kubectl delete -f race.yaml; kubectl delete -f queues.yaml
+kind delete cluster --name kueue-test</code></pre>
+</main>
+</body>
+</html>
