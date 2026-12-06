@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DaemonSet Collector Survey</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+TC:wght@400;500;700&display=swap">
+<style>
+  :root {
+    --bg: #F3F6F6;
+    --surface: #FFFFFF;
+    --ink: #14232B;
+    --muted: #55676F;
+    --rule: #D3DDDE;
+    --accent: #0B7A75;
+    --accent-soft: #DDF0EE;
+    --warn: #A94A16;
+    --warn-soft: #F7E6DB;
+    --code-bg: #E8EFEF;
+    --font-body: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0E191E;
+      --surface: #142229;
+      --ink: #E2ECEE;
+      --muted: #93A5AC;
+      --rule: #26383F;
+      --accent: #4FC3BB;
+      --accent-soft: #123A3A;
+      --warn: #F0965E;
+      --warn-soft: #3A2417;
+      --code-bg: #1A2B32;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0E191E;
+    --surface: #142229;
+    --ink: #E2ECEE;
+    --muted: #93A5AC;
+    --rule: #26383F;
+    --accent: #4FC3BB;
+    --accent-soft: #123A3A;
+    --warn: #F0965E;
+    --warn-soft: #3A2417;
+    --code-bg: #1A2B32;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-body);
+    font-size: 16px;
+    line-height: 1.75;
+    padding-inline: 16px;
+    padding-block: 40px 72px;
+  }
+  main { max-width: 760px; margin-inline: auto; }
+  h1, h2, h3 { text-wrap: balance; line-height: 1.3; }
+  h1 { font-size: 2rem; font-weight: 700; margin: 0 0 8px; }
+  h2 { font-size: 1.3rem; font-weight: 700; margin: 56px 0 12px; padding-top: 24px; border-top: 1px solid var(--rule); }
+  h3 { font-size: 1.05rem; font-weight: 700; margin: 28px 0 6px; }
+  p { margin: 0 0 14px; max-width: 68ch; }
+  a { color: var(--accent); text-underline-offset: 3px; }
+  a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  code { font-family: var(--font-mono); font-size: 0.86em; background: var(--code-bg); padding: 1px 6px; border-radius: 4px; }
+  ul, ol { padding-left: 1.3em; margin: 0 0 14px; max-width: 68ch; }
+  li { margin-bottom: 6px; }
+
+  .meta { font-family: var(--font-mono); font-size: 0.78rem; color: var(--muted); letter-spacing: 0.02em; margin-bottom: 24px; }
+  .eyebrow { font-family: var(--font-mono); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); margin: 0 0 8px; }
+
+  .verdict { background: var(--accent-soft); border-radius: 6px; padding: 18px 20px; margin: 20px 0 8px; }
+  .verdict p:last-child, .verdict ul:last-child { margin-bottom: 0; }
+  .verdict strong { color: var(--accent); }
+
+  .q { font-weight: 700; margin: 32px 0 6px; }
+  .q::before { content: "Q  "; font-family: var(--font-mono); font-size: 0.78rem; color: var(--accent); letter-spacing: 0.06em; }
+
+  pre { background: var(--code-bg); border-radius: 6px; padding: 14px 16px; overflow-x: auto; margin: 0 0 16px; font-size: 0.82rem; line-height: 1.6; }
+  pre code { background: none; padding: 0; font-size: inherit; }
+  .cap { font-family: var(--font-mono); font-size: 0.74rem; color: var(--muted); margin: 0 0 6px; }
+
+  .tablewrap { overflow-x: auto; margin: 8px 0 16px; border: 1px solid var(--rule); border-radius: 6px; background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; min-width: 560px; font-size: 0.88rem; line-height: 1.55; }
+  th, td { text-align: left; vertical-align: top; padding: 10px 14px; border-bottom: 1px solid var(--rule); }
+  th { font-family: var(--font-mono); font-weight: 500; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+  tr:last-child td { border-bottom: none; }
+
+  .note { border-left: 3px solid var(--warn); background: var(--warn-soft); padding: 12px 16px; margin: 16px 0; border-radius: 0 6px 6px 0; }
+  .note p:last-child, .note ul:last-child { margin-bottom: 0; }
+
+  @media (max-width: 480px) {
+    h1 { font-size: 1.6rem; }
+    body { padding-block: 28px 56px; }
+  }
+
+  .flow { display: grid; gap: 6px; margin: 8px 0 18px; }
+  .round { font-family: var(--font-mono); font-size: 0.74rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; margin-top: 6px; }
+  .step { border: 1px solid var(--rule); border-left-width: 4px; background: var(--surface); border-radius: 6px; padding: 8px 14px; font-size: 0.92rem; }
+  .step.fail { border-left-color: var(--warn); }
+  .step.ok { border-left-color: var(--accent); }
+  .step.skip { border-style: dashed; color: var(--muted); }
+  .step b { font-family: var(--font-mono); font-weight: 500; }
+  .arrow { text-align: center; color: var(--muted); font-size: 0.84rem; line-height: 1.4; }
+  .ste { border: 1px solid var(--rule); background: var(--surface); border-radius: 6px; padding: 16px 20px; margin: 12px 0 16px; }
+  .ste h4 { font-size: 0.95rem; margin: 14px 0 6px; }
+  .ste h4:first-child { margin-top: 0; }
+  .ste ol { margin-bottom: 8px; }
+</style>
+</head>
+<body>
+<main>
+  <p class="eyebrow">KubeRay issue #5606 · history server collector</p>
+  <h1>DaemonSet Collector Survey</h1>
+  <p class="meta">整理自 2026-12-06 的 PoC 實驗 · issue <a href="https://github.com/kuberay-project/kuberay/issues/5606">#5606</a> · branch <code>poc/daemonSet-based-collector</code>(未 commit) · 草稿 <code>historyserver/docs/daemonset_collector_survey.md</code>(尚未貼到 issue) · kind <code>ci/kind-config-buildkite.yml</code>(k8s v1.35.0)、Ray 2.58.0、rustfs S3</p>
+
+  <div class="verdict">
+    <p><strong>一句話:</strong>DaemonSet collector 可行,而且可以直接重用現有的 <code>collector</code> binary(只需三個小的路徑修正)。但只有 <strong>mode A(Ray Pod 寫到 hostPath)</strong>在資料遺失上比 sidecar 好,代價是每個 Ray namespace 都要開 PSA <code>privileged</code>。</p>
+    <ul>
+      <li><strong>Mode A(hostPath):</strong>Pod 刪掉後資料還在,DS 可以等 Ray 真的結束再 flush,連 Ray 關機時寫的東西都收得到。</li>
+      <li><strong>Mode B(讀 kubelet 的 emptyDir 路徑):</strong>Ray Pod 不用改、baseline 也過,但跟 kubelet 拆 emptyDir 賽跑,最多只能跟 sidecar 打平。</li>
+      <li><strong>建議:</strong>預設維持 sidecar;如果要提供 DaemonSet 模式,用 mode A,給能接受 privileged Ray namespace 的叢集選用。</li>
+    </ul>
+  </div>
+
+  <h2>1. 背景</h2>
+  <p>現在 KubeRay 在每個 Ray Pod 裡塞一個 <code>ray-history-collector</code> sidecar(<code>ray-operator/controllers/ray/common/pod.go:1123-1219</code>),兩個 container 共用掛在 <code>/tmp/ray</code> 的 emptyDir,Ray 把 event 送到 <code>http://localhost:8084/v1/events</code>。issue 問能不能改成 node 層級的 DaemonSet,並列了四個問題:logs 怎麼讀、events 怎麼收、會不會掉資料、需要什麼權限。</p>
+
+  <h2>2. PoC 架構</h2>
+  <p><code>historyserver/cmd/collector-daemonset</code> 是每個 node 一份的 supervisor:</p>
+  <ul>
+    <li><strong>找 Pod:</strong>informer 加上 <code>spec.nodeName=$NODE_NAME</code> 和 label <code>ray.io/node-type</code>,只看自己 node 上的 Ray Pod。</li>
+    <li><strong>每個 Pod 一個 child:</strong>對每個 running 的 Ray Pod 啟動一個<strong>沒改過的 <code>collector</code></strong> process,身分全部用 env 傳,跟 sidecar 拿到的一樣:
+      <ul>
+        <li><code>RAY_CLUSTER_NAME</code>、<code>RAY_CLUSTER_NAMESPACE</code>、<code>RAY_ROLE</code>、<code>OWNER_KIND</code>、<code>OWNER_NAME</code>、<code>POD_IP</code>、<code>FQ_RAY_IP</code></li>
+        <li><code>RAY_TMP_ROOT</code> 指向從 DS 看到的那個 Pod 的 Ray temp dir</li>
+        <li>各自的 <code>EVENTS_PORT</code> 和 <code>RAY_COLLECTOR_EVENT_DATA_DIR</code></li>
+      </ul>
+    </li>
+    <li><strong>Events:</strong>在 hostPort 8084 上提供 <code>POST /v1/events/&lt;namespace&gt;/&lt;pod&gt;</code>,reverse proxy 給對應的 child。</li>
+    <li><strong>收尾:</strong>Pod 消失時對 child 送 SIGTERM,走它原本的 final flush;mode A 之後再刪掉該 Pod 的 hostPath 目錄。</li>
+  </ul>
+  <p>Manifest 在 <code>historyserver/config/daemonset/</code>,image 用 <code>historyserver/Dockerfile.collector-daemonset</code> build。停止時機可以用 <code>STOP_ON</code> 切換:<code>containers-exited</code>(預設,等 Ray container 都結束)或 <code>terminating</code>(一看到 deletionTimestamp 就停,模擬 sidecar)。</p>
+
+  <h2>3. Logs:DS 怎麼讀到 /tmp/ray</h2>
+  <p>兩種方式在 kind 上都驗證過:</p>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>模式</th><th>做法</th><th>注意</th></tr></thead>
+      <tbody>
+        <tr><td>A · hostPath</td><td>Ray Pod 掛 hostPath <code>/var/lib/ray-collector/pods</code>,<code>subPathExpr: $(POD_NAMESPACE)_$(POD_NAME)</code>;DS 掛上層目錄</td><td><code>subPathExpr</code> 建出來的目錄是 root 的,Ray 跑 uid 1000,要一個 initContainer <code>chown</code></td></tr>
+        <tr><td>B · kubelet emptyDir</td><td>Ray Pod 不動;DS 讀 <code>/var/lib/kubelet/pods/&lt;uid&gt;/volumes/kubernetes.io~empty-dir/&lt;vol&gt;</code>,<code>mountPropagation: HostToContainer</code></td><td>kubelet root 依發行版不同(k3s、microk8s 等);<code>medium: Memory</code> 的 emptyDir 看不到</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p class="q">collector 需要改什麼?</p>
+  <p>三個修正,對 sidecar 都沒有影響:</p>
+  <ol>
+    <li><strong><code>session_latest</code> 是絕對路徑的 symlink</strong>(指向 <code>/tmp/ray/session_…</code>),從 DS 的掛載點看是斷的。新增 <code>utils.ResolveSessionLatest()</code>,把目標改接到 <code>RAY_TMP_ROOT</code> 底下,所有解析這個 link 的地方都改用它。</li>
+    <li><strong>final flush 走的是字面上的 <code>session_latest/logs</code></strong>,所以從 DS 什麼都沒上傳。<code>processSessionLatestLogs</code> 改成走解析後的 session 目錄。</li>
+    <li><strong>raylet socket 路徑超過 <code>sun_path</code> 的 108 bytes 上限</strong>(mode A 121、mode B 151),<code>IsSessionDirActive</code> 永遠連不上,collector 根本起不來。路徑太長時改成透過一個短的暫存 symlink 去 dial。</li>
+  </ol>
+  <div class="note"><p>這三個修正不管 DaemonSet 要不要做都值得拆成獨立 PR 送 master。</p></div>
+
+  <h2>4. Events:node 層級怎麼收</h2>
+  <p class="q">為什麼不能用 source IP 認 Pod?</p>
+  <p>Ray event 只帶 <code>sessionName</code>,沒有 cluster、namespace 或 Pod,但 object key 需要 <code>&lt;ns&gt;/&lt;cluster&gt;/&lt;session&gt;/&lt;nodeID&gt;</code>,所以一定要認得出是誰送的。在 kind 上,所有打到 <code>HOST_IP:hostPort</code> 的請求來源都是 bridge IP <code>10.244.0.1</code>:portmap plugin 會對 pod→hostIP:hostPort 的流量做 SNAT。<code>hostNetwork</code> 的 Pod 也會共用 node IP,一樣分不出來。</p>
+  <p class="q">那怎麼辦?</p>
+  <p>把 Pod 身分放進 URL:Ray container 設 <code>RAY_DASHBOARD_AGGREGATOR_AGENT_EVENTS_EXPORT_ADDR=http://$(HOST_IP):8084/v1/events/$(POD_NAMESPACE)/$(POD_NAME)</code>(<code>HOST_IP</code> 來自 <code>status.hostIP</code>)。Ray 的 aggregator 會照原樣 POST 到這個 URL,實測可行。</p>
+  <div class="note">
+    <ul>
+      <li><strong>可以冒充:</strong>任何 Pod 都能聲稱自己是別的 Pod。正式版要驗證送件者,例如 projected ServiceAccount token 加 TokenReview。</li>
+      <li><strong>沒測:</strong>改用 <code>internalTrafficPolicy: Local</code> 的 Service 取代 hostPort,通常會保留 source IP。</li>
+      <li><strong>啟動空檔:</strong>child 的 events server 要等 node ID 和 session 找到才開始聽(約 5–60 秒)。這段期間 supervisor 回 <code>503</code> + <code>Retry-After</code>;第一版回 502,Ray 會記成失敗。</li>
+    </ul>
+  </div>
+
+  <h2>5. 會不會掉資料</h2>
+  <p>做法:在 worker 的 log 寫一行 marker,跑一個名字唯一的 task(用 <code>--entrypoint-num-cpus</code> 讓 driver 也跑在 worker 上,event 才會經過 worker 自己的 aggregator),然後立刻 <code>kubectl delete pod</code>,再去 object storage 找。</p>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>模式</th><th>何時停 child</th><th>log marker</th><th>task event</th><th>備註</th></tr></thead>
+      <tbody>
+        <tr><td>A · hostPath</td><td>containers 結束</td><td>FOUND</td><td>FOUND</td><td>刪除後約 2 秒(Ray 已結束)才停 child,4 秒內完成</td></tr>
+        <tr><td>A · hostPath</td><td>deletionTimestamp(像 sidecar)</td><td>FOUND</td><td>FOUND</td><td></td></tr>
+        <tr><td>B · emptyDir</td><td>containers 結束</td><td>FOUND*</td><td>FOUND</td><td><strong>final flush 32 個上傳失敗 30 個</strong>:container 一結束 kubelet 就把 emptyDir 刪了。*marker 只是剛好在成功的那 2 個裡</td></tr>
+        <tr><td>B · emptyDir</td><td>deletionTimestamp</td><td>FOUND</td><td>FOUND</td><td>0 失敗,但只是因為 flush 搶在 Ray 結束前做完,跟 sidecar 一樣的 race</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <ul>
+    <li><strong>Mode A 嚴格優於 sidecar:</strong>hostPath 上的資料比 Pod 活得久,DS 可以等 Ray 結束<em>之後</em>再 flush。sidecar 跟 Ray 同時收到 SIGTERM,做不到這件事。</li>
+    <li><strong>Mode B 最多跟 sidecar 打平:</strong>一定要在 Pod 還在 terminating 時 flush。</li>
+    <li><strong>沒量到的:</strong>兩個 marker 都是刪除前寫的,所以這組實驗看不出 Ray「關機過程中」產生的 event 有沒有被收到。</li>
+    <li><strong>孤兒目錄(PoC 沒處理):</strong>DS 掛掉時被刪的 Pod,mode A 會在 node 上留下沒上傳的目錄。正式版需要 orphan sweep,而且 node ID 得從 <code>prev-logs/&lt;session&gt;/&lt;nodeID&gt;</code> 或 event 檔名推回來(dashboard 已經查不到)。Mode B 就直接掉了。</li>
+  </ul>
+
+  <h3>Job 跑到一半重啟 DS</h3>
+  <p>Mode A,90 個 task 跑約 90 秒,t=30s 時 <code>rollout restart</code>,DS 停約 2 秒:</p>
+  <ul>
+    <li><strong>Events:</strong>90 個 task 名稱全部進 storage。</li>
+    <li><strong>Logs:</strong>90 行不重複,但 storage 裡有 <strong>184</strong> 份。active 檔的 tail offset 只存在記憶體(<code>active_log.go</code>),重啟後每個 active 檔都從 offset 0 重傳。<code>clusterlogs.ReadLogFile</code>(<code>pkg/storage/clusterlogs/clusterlogs.go:147</code>)本來就會跳過被覆蓋的舊 chunk,所以讀出來是對的,只是浪費空間。sidecar container 重啟也一樣,但 DS rollout 會一次打到整個 node 的 Pod。把 offset 存在 DS 的 state 目錄就能解。</li>
+  </ul>
+  <div class="note"><p><strong>PoC 自己的 bug(也是正式版的教訓):</strong>第一版在<em>DS</em>關閉時就把每個 Pod 的 hostPath 目錄刪掉,但那就是 Ray 正在用的 <code>/tmp/ray</code>,job 當場掛掉。清理一定要只綁在 Pod 被刪除這件事上。已修正並重跑。</p></div>
+
+  <h2>6. 權限</h2>
+  <p>用 server-side dry-run admission 驗證:</p>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>對象</th><th>需要</th></tr></thead>
+      <tbody>
+        <tr><td>DaemonSet</td><td>namespace 要 PSA <code>privileged</code>(hostPath + hostPort;baseline 會警告這兩項)。PoC 用 uid 0、drop ALL 只留 <code>DAC_OVERRIDE</code>、<code>FOWNER</code>、<code>CHOWN</code>、<code>allowPrivilegeEscalation: false</code>,才能讀/搬/刪 uid 1000 的檔案。用 uid 1000 跑可以避開,但 mode B 讀不到 kubelet 目錄</td></tr>
+        <tr><td>RBAC</td><td>ClusterRole <code>pods: get, list, watch</code>。field selector 只看自己 node,但 RBAC 本身沒辦法依 node 限縮。現在的 sidecar 不需要任何 RBAC</td></tr>
+        <tr><td>Ray Pod · mode A</td><td><strong>每個 Ray namespace 都要 <code>privileged</code></strong>:baseline 會以 "hostPath volumes (volume "ray-logs")" 拒絕</td></tr>
+        <tr><td>Ray Pod · mode B</td><td>baseline 可過(<code>status.hostIP</code> 的 downward API 沒問題)</td></tr>
+        <tr><td>網路 / auth</td><td>DS 一樣要打各 cluster head Service 的 dashboard(<code>FQ_RAY_IP:8265</code>)。開 Ray token auth 的話要讀每個 cluster 的 token Secret,等於跨 namespace 的 <code>secrets: get</code>,比 sidecar 只拿自己的 token 大很多。PoC 沒測</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>7. 其他觀察</h2>
+  <ul>
+    <li><strong>Node ID</strong> 還是靠 <code>POD_IP</code> 對 <code>/api/v0/nodes</code>,從 DS 可行,但 <code>hostNetwork</code> 的 Ray Pod 共用 node IP 時會對不起來。</li>
+    <li><strong>影響範圍:</strong>DS crash 或 OOM 會影響整個 node 的 Ray Pod,記憶體也隨 Pod 數增加,request/limit 要依 node 規模估。</li>
+    <li><strong>過時文件:</strong><code>docs/set_up_collector.md</code> 還寫要用 postStart hook 寫 <code>/tmp/ray/raylet_node_id</code>,程式早就不讀這個檔了。</li>
+  </ul>
+
+  <h2>8. 重現</h2>
+<pre><code>kind create cluster --config ci/kind-config-buildkite.yml          # k8s v1.35.0
+helm install kuberay-operator kuberay/kuberay-operator --wait
+cd historyserver
+docker build -f Dockerfile.collector-daemonset -t collector-daemonset:poc .
+kind load docker-image collector-daemonset:poc
+kubectl apply -f config/rustfs.yaml
+kubectl apply -f config/daemonset/collector-daemonset.yaml        # LOG_ACCESS_MODE=hostpath
+kubectl apply -f config/daemonset/raycluster-hostpath.yaml
+# mode B:
+kubectl -n ray-collector set env ds/ray-collector LOG_ACCESS_MODE=emptydir
+kubectl apply -f config/daemonset/raycluster-emptydir.yaml
+# 模擬 sidecar 的停止時機:
+kubectl -n ray-collector set env ds/ray-collector STOP_ON=terminating</code></pre>
+
+  <h2>9. 待決定</h2>
+  <ul>
+    <li>survey 要不要照現在的樣子貼到 #5606。</li>
+    <li>三個 collector 修正要不要拆成獨立 PR 送 master。</li>
+  </ul>
+</main>
+</body>
+</html>
