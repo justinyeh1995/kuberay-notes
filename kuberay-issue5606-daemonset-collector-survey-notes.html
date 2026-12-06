@@ -108,6 +108,11 @@
   .ste h4 { font-size: 0.95rem; margin: 14px 0 6px; }
   .ste h4:first-child { margin-top: 0; }
   .ste ol { margin-bottom: 8px; }
+  .diagram { --w: min(1200px, calc(100vw - 32px)); width: var(--w); margin: 12px 0 6px calc(50% - var(--w) / 2); border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; background: var(--surface); }
+  .diagram iframe { display: block; width: 100%; height: 860px; border: 0; }
+  p code, li code, td code, .meta code { overflow-wrap: anywhere; }
+  .diagram-cap { font-family: var(--font-mono); font-size: 0.74rem; color: var(--muted); margin: 0 0 18px; }
+  @media (max-width: 480px) { .diagram iframe { height: 520px; } }
 </style>
 </head>
 <body>
@@ -164,6 +169,76 @@
     <li><strong>raylet socket 路徑超過 <code>sun_path</code> 的 108 bytes 上限</strong>(mode A 121、mode B 151),<code>IsSessionDirActive</code> 永遠連不上,collector 根本起不來。路徑太長時改成透過一個短的暫存 symlink 去 dial。</li>
   </ol>
   <div class="note"><p>這三個修正不管 DaemonSet 要不要做都值得拆成獨立 PR 送 master。</p></div>
+
+  <h3>圖:同一個目錄,兩種視角</h3>
+  <p>三個修正的根源是同一件事:collector 預設自己看到的 <code>/tmp/ray</code> 就是 Ray 看到的那個路徑。sidecar 裡兩個 container 都把 emptyDir 掛在 <code>/tmp/ray</code>,假設成立;換到 DaemonSet,同一個目錄在 DS 裡的路徑是 <code>/var/lib/ray-collector/pods/&lt;ns&gt;_&lt;pod&gt;</code>,假設就不成立了。紅色虛線是三個修正點。</p>
+  <div class="diagram"><iframe src="kuberay-issue5606-diagram-ds-views.html" title="DaemonSet collector:同一個目錄,兩種視角" loading="lazy"></iframe></div>
+  <p class="diagram-cap">用 archify 畫的互動圖,點節點可看說明 · <a href="kuberay-issue5606-diagram-ds-views.html">開新分頁看完整版</a> · 概念圖,不附 source 連結(修正尚未 commit)</p>
+
+  <h3>修正一:ResolveSessionLatest 的設計與取捨</h3>
+  <p>新增 <code>utils.ResolveSessionLatest()</code>,原本 7 個各自呼叫 <code>filepath.EvalSymlinks(session_latest)</code> 的地方(startup、5 秒一次的 session poll、log scan、endpoint poll、session marker、final flush…)全部改用它。解析順序:</p>
+<pre><code>Readlink(session_latest) → target
+ ├─ 相對路徑 → 接在 symlink 所在目錄底下
+ ├─ target 存在          → 照舊用它                 ← sidecar 一定走這條,行為不變
+ └─ target 不存在
+     ├─ RAY_TMP_ROOT/&lt;basename&gt; 存在 → 用它         ← DaemonSet 走這條
+     └─ 也不存在 → 回傳原本的 NotExist error          ← caller 照原本的方式重試</code></pre>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>選擇</th><th>為什麼</th></tr></thead>
+      <tbody>
+        <tr><td>只有原 target 不存在時才改接</td><td>sidecar 行為完全不變,regression 風險是零;代價是每次多一次 <code>stat</code>,用在 5 秒一次的 poll 可以忽略</td></tr>
+        <tr><td>用 basename 改接到 <code>RAY_TMP_ROOT</code></td><td>Ray 一定把 <code>session_*</code> 建在 symlink 旁邊;<code>session_&lt;時間&gt;_&lt;pid&gt;</code> 不會撞名</td></tr>
+        <tr><td>收斂成一個 helper</td><td>原本 7 處各寫一份解析邏輯,漏一處就是 bug,修正二就是被漏掉的那一處</td></tr>
+        <tr><td>不改 Ray 讓它建相對 symlink</td><td>那是上游改動,舊版 Ray 也改不到;在 collector 這邊修,所有 Ray 版本都有效</td></tr>
+        <tr><td>不把 DS 也掛在 <code>/tmp/ray</code></td><td>一個 node 上有很多 Pod,每個 Pod 需要不同的根目錄</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>跟舊版的細微差異:舊版 <code>GetSessionDir</code> 在 <code>EvalSymlinks</code> 失敗時會退回 <code>Readlink</code>,拿到一個斷掉的路徑,讓後面的 socket 檢查失敗後重試;新版直接回 NotExist,一樣進入重試,只是更早失敗。</p>
+
+  <h3>修正二:final flush 走解析後的目錄</h3>
+<pre><code>// 舊
+sessionRealDir, _ := EvalSymlinks(sessionLatestDir)   // 只拿來取 sessionID
+logsDir := Join(sessionLatestDir, "logs")             // walk 的卻是 symlink 路徑 ❌
+// 新
+sessionRealDir, _ := ResolveSessionLatest()
+logsDir := Join(sessionRealDir, "logs")               // 取 ID 和 walk 用同一個目錄 ✅</code></pre>
+  <ul>
+    <li><strong>為什麼重要:</strong>這是 Pod 關閉時的最後一次上傳。在 DS 下它 <code>stat</code> 10 次都失敗,什麼都沒傳;實驗第一輪 log marker MISSING 就是這個原因。</li>
+    <li><strong>順便修掉一個 TOCTOU:</strong>舊版先解析出 sessionID,再透過 symlink 去 walk。如果 Ray 剛好在兩步之間換了 session(head container 單獨重啟),就會用舊 session ID 當 key、上傳新 session 的檔案。新版取 ID 和 walk 用同一個實體目錄,不會錯位。</li>
+  </ul>
+
+  <h3>修正三:socket 路徑 ≥108B 時透過短 symlink dial</h3>
+  <p>Linux <code>sockaddr_un.sun_path</code> 只有 108 bytes(含結尾 NUL)。實測 mode A 121B、mode B 151B,<code>dial</code> 一定失敗,<code>IsSessionDirActive</code> 永遠回 false,collector 等 60 秒後 Fatal。</p>
+<pre><code>len(path) &gt;= 108 ?
+  └─ MkdirTemp("", "rs")            → /tmp/rs123456/      (隨機名稱、0700)
+     Symlink(&lt;session&gt;/sockets, /tmp/rs123456/s)
+     dial("/tmp/rs123456/s/raylet")  ← 約 22 bytes;kernel 查路徑時會跟著 symlink 走
+     defer RemoveAll(tmp)</code></pre>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>考慮過的做法</th><th>為什麼不用</th></tr></thead>
+      <tbody>
+        <tr><td><code>chdir</code> 再用相對路徑 dial</td><td>cwd 是整個 process 共用,Go 又是多執行緒,會干擾其他 goroutine</td></tr>
+        <tr><td><code>/proc/self/fd/&lt;dirfd&gt;/raylet</code></td><td>也能縮短路徑,但綁定 Linux <code>/proc</code>,還要多管一個 fd;symlink 比較直觀</td></tr>
+        <tr><td>只檢查 socket 檔存不存在</td><td>檔案在不代表 raylet 活著(crash 後 socket 檔會留著),dial 成功才是真的存活檢查</td></tr>
+        <tr><td>把掛載路徑縮短</td><td>mode B 的路徑由 kubelet 決定,改不了</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="note">
+    <ul>
+      <li>只有路徑太長才走這條;sidecar 路徑很短,完全不受影響。只在 startup 的 <code>GetSessionDir</code> 迴圈裡跑,成本可以忽略。</li>
+      <li><code>MkdirTemp</code> 是隨機名稱、0700 的目錄,不會有共用 <code>/tmp</code> 上的 symlink race。</li>
+      <li><strong>前提是 <code>TMPDIR</code> 可寫。</strong>不可寫時會回 false,看起來跟「raylet 還沒好」一樣,最後 startup 逾時。readOnlyRootFilesystem 的部署要另外掛一個 emptyDir 到 <code>/tmp</code>。</li>
+    </ul>
+  </div>
+
+  <h3>圖:DS collector 生命週期與三個修正點</h3>
+  <p>只修 ① 會卡在 ③,collector 起不來;修了 ① ③,平常的上傳正常,但 Pod 關閉時 ② 的最後一批全掉。三個都要修,DaemonSet 才能完整運作。</p>
+  <div class="diagram"><iframe src="kuberay-issue5606-diagram-ds-lifecycle.html" title="DS collector 生命週期與三個修正點" loading="lazy"></iframe></div>
+  <p class="diagram-cap">用 archify 畫的互動時序圖 · <a href="kuberay-issue5606-diagram-ds-lifecycle.html">開新分頁看完整版</a></p>
 
   <h2>4. Events:node 層級怎麼收</h2>
   <p class="q">為什麼不能用 source IP 認 Pod?</p>
