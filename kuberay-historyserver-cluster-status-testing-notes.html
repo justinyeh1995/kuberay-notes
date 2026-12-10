@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>History Server cluster_status Testing</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+TC:wght@400;500;700&display=swap">
+<style>
+  :root {
+    --bg: #F3F6F6;
+    --surface: #FFFFFF;
+    --ink: #14232B;
+    --muted: #55676F;
+    --rule: #D3DDDE;
+    --accent: #0B7A75;
+    --accent-soft: #DDF0EE;
+    --warn: #A94A16;
+    --warn-soft: #F7E6DB;
+    --code-bg: #E8EFEF;
+    --font-body: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0E191E;
+      --surface: #142229;
+      --ink: #E2ECEE;
+      --muted: #93A5AC;
+      --rule: #26383F;
+      --accent: #4FC3BB;
+      --accent-soft: #123A3A;
+      --warn: #F0965E;
+      --warn-soft: #3A2417;
+      --code-bg: #1A2B32;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0E191E;
+    --surface: #142229;
+    --ink: #E2ECEE;
+    --muted: #93A5AC;
+    --rule: #26383F;
+    --accent: #4FC3BB;
+    --accent-soft: #123A3A;
+    --warn: #F0965E;
+    --warn-soft: #3A2417;
+    --code-bg: #1A2B32;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-body);
+    font-size: 16px;
+    line-height: 1.75;
+    padding-inline: 16px;
+    padding-block: 40px 72px;
+  }
+  main { max-width: 760px; margin-inline: auto; }
+  h1, h2, h3 { text-wrap: balance; line-height: 1.3; }
+  h1 { font-size: 2rem; font-weight: 700; margin: 0 0 8px; }
+  h2 { font-size: 1.3rem; font-weight: 700; margin: 56px 0 12px; padding-top: 24px; border-top: 1px solid var(--rule); }
+  h3 { font-size: 1.05rem; font-weight: 700; margin: 28px 0 6px; }
+  p { margin: 0 0 14px; max-width: 68ch; }
+  a { color: var(--accent); text-underline-offset: 3px; }
+  a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  code { font-family: var(--font-mono); font-size: 0.86em; background: var(--code-bg); padding: 1px 6px; border-radius: 4px; }
+  ul, ol { padding-left: 1.3em; margin: 0 0 14px; max-width: 68ch; }
+  li { margin-bottom: 6px; }
+
+  .meta { font-family: var(--font-mono); font-size: 0.78rem; color: var(--muted); letter-spacing: 0.02em; margin-bottom: 24px; }
+  .eyebrow { font-family: var(--font-mono); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); margin: 0 0 8px; }
+
+  .verdict { background: var(--accent-soft); border-radius: 6px; padding: 18px 20px; margin: 20px 0 8px; }
+  .verdict p:last-child, .verdict ul:last-child { margin-bottom: 0; }
+  .verdict strong { color: var(--accent); }
+
+  .q { font-weight: 700; margin: 32px 0 6px; }
+  .q::before { content: "Q  "; font-family: var(--font-mono); font-size: 0.78rem; color: var(--accent); letter-spacing: 0.06em; }
+
+  pre { background: var(--code-bg); border-radius: 6px; padding: 14px 16px; overflow-x: auto; margin: 0 0 16px; font-size: 0.82rem; line-height: 1.6; }
+  pre code { background: none; padding: 0; font-size: inherit; }
+  .cap { font-family: var(--font-mono); font-size: 0.74rem; color: var(--muted); margin: 0 0 6px; }
+
+  .tablewrap { overflow-x: auto; margin: 8px 0 16px; border: 1px solid var(--rule); border-radius: 6px; background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; min-width: 560px; font-size: 0.88rem; line-height: 1.55; }
+  th, td { text-align: left; vertical-align: top; padding: 10px 14px; border-bottom: 1px solid var(--rule); }
+  th { font-family: var(--font-mono); font-weight: 500; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+  tr:last-child td { border-bottom: none; }
+
+  .note { border-left: 3px solid var(--warn); background: var(--warn-soft); padding: 12px 16px; margin: 16px 0; border-radius: 0 6px 6px 0; }
+  .note p:last-child, .note ul:last-child { margin-bottom: 0; }
+
+  @media (max-width: 480px) {
+    h1 { font-size: 1.6rem; }
+    body { padding-block: 28px 56px; }
+  }
+
+</style>
+</head>
+<body>
+<main>
+  <p class="eyebrow">KubeRay History Server · /api/cluster_status</p>
+  <h1>History Server cluster_status 手動測試</h1>
+  <p class="meta">整理自 2026-12-10 · branch <code>fix/historyserver-pg-resource-usage</code>（commit <code>6cfd0bbf</code>，placement group 資源併入 cluster_status usage）· 參考文件 <code>historyserver/docs/set_up_historyserver.md</code></p>
+
+  <div class="verdict">
+    <p><strong>一句話:</strong>叢集還活著時先用 live session 抓 Ray 自己的 <code>?format=1</code> 輸出當基準，叢集關掉後再用 dead session 抓 history server 重建的結果，兩份 diff。</p>
+    <ul>
+      <li><strong>kind node 至少要 v1.35.0</strong>（repo 文件裡寫的 v1.29.0 不夠新）。</li>
+      <li><code>config/rayjob.yaml</code> 本身就會建一個 detached placement group <code>test_pg</code>（<code>{"CPU": 0.5}</code>），可以直接拿來驗 PG 相關的修改。</li>
+    </ul>
+  </div>
+
+  <div class="note"><p>#4399 跟這個無關，那是 RayJob SidecarMode 的 <code>SidecarSubmitterRestart</code> feature gate PR。</p></div>
+
+  <h2>1. 環境準備</h2>
+<pre><code>cd ~/review-pr/kuberay
+
+kind create cluster --image=kindest/node:v1.35.0
+# 部署 operator：照 ray-operator/DEVELOPMENT.md 走
+
+kubectl apply -f historyserver/config/rustfs.yaml
+kubectl -n rustfs-dev port-forward svc/rustfs-service 9001:9001 9000:9000   # 另開一個 terminal
+
+make -C historyserver localimage-build
+kind load docker-image historyserver:v0.1.0
+kind load docker-image collector:v0.1.0
+
+kubectl apply -f historyserver/config/service_account.yaml</code></pre>
+
+  <h2>2. 在本機跑 history server</h2>
+  <p>改 code 時重編比較快。</p>
+<pre><code>cd historyserver &amp;&amp; make buildhistoryserver
+export S3_REGION=test S3_ENDPOINT=localhost:9000 S3_BUCKET=ray-historyserver \
+  AWS_ACCESS_KEY_ID=rustfsadmin AWS_SECRET_ACCESS_KEY=rustfsadmin AWS_SESSION_TOKEN= \
+  S3FORCE_PATH_STYLE=true S3DISABLE_SSL=true
+./output/bin/historyserver --storage-backend=s3 --use-kubernetes-proxy=true --enable-live-clusters=true</code></pre>
+  <p>也可以改用 cluster 內的 history server：<code>kubectl apply -f historyserver/config/historyserver.yaml</code>，再 <code>kubectl port-forward svc/historyserver 8080:30080</code>。</p>
+
+  <h2>3. 送出 RayJob</h2>
+<pre><code>kubectl apply -f historyserver/config/rayjob.yaml</code></pre>
+
+  <h2>4. 叢集還活著時：先拿 Ray 自己的輸出</h2>
+  <p>live session 會直接轉發到 Ray Dashboard，所以這份就是 Ray 實際的結果，拿來當比對基準。叢集會在 job 結束後 30 秒被刪掉，要在那之前打。</p>
+<pre><code>curl -c ~/cookies.txt "http://localhost:8080/enter_cluster/default/rayjob/rayjob-historyserver/live"
+curl -s -b ~/cookies.txt "http://localhost:8080/api/cluster_status?format=1" | jq -r .data.clusterStatus &gt; /tmp/live.txt
+
+# 也可以直接在 head pod 跑 ray status 對照
+HEAD=$(kubectl get pod -l ray.io/node-type=head -o name | head -1)
+kubectl exec $HEAD -c ray-head -- ray status</code></pre>
+
+  <h2>5. 叢集關掉後：打 dead cluster 版本</h2>
+  <p>這部分是 history server 自己重建的結果。</p>
+<pre><code>kubectl wait rayjob/rayjob-historyserver --for=jsonpath='{.status.jobStatus}=SUCCEEDED' --timeout=5m
+# 等 30s TTL，或直接 kubectl delete -f historyserver/config/rayjob.yaml 觸發上傳
+
+curl -s "http://localhost:8080/clusters" | jq          # 找出 sessionName
+SESSION="session_xxxx"
+curl -c ~/cookies.txt "http://localhost:8080/enter_cluster/default/rayjob/rayjob-historyserver/$SESSION"
+
+curl -s -b ~/cookies.txt "http://localhost:8080/api/cluster_status?format=1" | jq -r .data.clusterStatus &gt; /tmp/dead.txt
+curl -s -b ~/cookies.txt "http://localhost:8080/api/cluster_status" | jq     # 不帶 format：目前只回空資料（router.go 裡有 TODO）
+
+diff /tmp/live.txt /tmp/dead.txt</code></pre>
+
+  <h3>要確認的地方（PG 修改）</h3>
+  <ul>
+    <li>Usage 區塊不應該再出現 <code>CPU_group_&lt;pg_id&gt;</code>、<code>CPU_group_0_&lt;pg_id&gt;</code> 這類一行一行的資源。</li>
+    <li>CPU 那行應該要跟 <code>ray status</code> 一樣，把 reservation 標在旁邊，例如 <code>0.5/2.0 CPU (0.5 used of 0.5 reserved in placement groups)</code>。</li>
+  </ul>
+  <p>要拿到修改前的對照，可以 checkout <code>HEAD~1</code> 重編 history server，再打同一個 dead session。資料已經在 RustFS 裡，不用重跑 job。</p>
+
+  <h2>6. 自動化測試</h2>
+<pre><code>cd historyserver
+go test ./pkg/historyserver/ -run 'TestFormatStatus|TestParsePlacementGroupResource' -v</code></pre>
+  <div class="note"><p>e2e 雖然有 <code>testLiveClusterStatus</code> / <code>testDeadClusterStatus</code>（<code>historyserver/test/e2e/historyserver_test.go</code>），但 <code>TestHistoryServer</code> 的 test case 清單裡沒有註冊它們，所以這兩個目前不會跑到。</p></div>
+</main>
+</body>
+</html>
