@@ -119,7 +119,7 @@
 <main>
   <p class="eyebrow">KubeRay issue #5606 · history server collector</p>
   <h1>DaemonSet Collector Survey</h1>
-  <p class="meta">整理自 2026-12-06 的 PoC 實驗 · issue <a href="https://github.com/kuberay-project/kuberay/issues/5606">#5606</a> · branch <code>poc/daemonSet-based-collector</code>(未 commit) · 草稿 <code>historyserver/docs/daemonset_collector_survey.md</code>(尚未貼到 issue) · kind <code>ci/kind-config-buildkite.yml</code>(k8s v1.35.0)、Ray 2.58.0、rustfs S3</p>
+  <p class="meta">整理自 2026-12-06 的 PoC 實驗 · issue <a href="https://github.com/kuberay-project/kuberay/issues/5606">#5606</a> · branch <code>poc/daemonSet-based-collector</code>(未 commit) · 草稿 <code>historyserver/docs/daemonset_collector_survey.md</code>(尚未貼到 issue) · kind <code>ci/kind-config-buildkite.yml</code>(k8s v1.35.0)、Ray 2.58.0、rustfs S3 · 後續:<a href="kuberay-issue5606-access-options-notes.html">Issue 5606 Access Options &amp; Trade-offs</a>(12-12,含對本篇的更正)</p>
 
   <div class="verdict">
     <p><strong>一句話:</strong>DaemonSet collector 可行,而且可以直接重用現有的 <code>collector</code> binary(只需三個小的路徑修正)。但只有 <strong>mode A(Ray Pod 寫到 hostPath)</strong>在資料遺失上比 sidecar 好,代價是每個 Ray namespace 都要開 PSA <code>privileged</code>。</p>
