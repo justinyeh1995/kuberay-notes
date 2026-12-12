@@ -274,6 +274,48 @@
   </table></div>
   <p>推測的社群結論(待 maintainer 表態):sidecar 維持預設(最好改 native sidecar),DaemonSet 當選用方案。</p>
 
+  <h3>GKE Autopilot 實測(2026-12-12)</h3>
+  <p>環境:GKE Autopilot <code>1.36.4-gke.2377003</code>,us-central1。全部用 <code>kubectl apply --dry-run=server</code>,所以只驗證 admission(GKE Warden webhook),Pod 沒有真的跑起來。DaemonSet 一次只測一個因素,Ray Pod 是從 <code>config/daemonset/</code> 和 <code>config/raycluster.yaml</code> 的 head template 抽出來的。測完當天刪除 cluster。</p>
+  <div class="note">
+    <p><strong>結論:在 Autopilot 上 A、B、CSI 三條路都走不通,只有 sidecar 可以。</strong></p>
+    <ul>
+      <li>Mode B 連唯讀都不行:<code>/var/lib/kubelet/pods</code> 這個路徑本身就被擋,hostPath 只允許 <code>/var/log/</code> 開頭,而且只能唯讀。</li>
+      <li>hostPort、root + capabilities 都通過,所以 events 走 <code>HOST_IP:8084</code> 不是問題,卡住的只有日誌的讀取。</li>
+      <li>客戶不能自己把 workload 加進白名單,只能用 Google 認可的來源。</li>
+    </ul>
+  </div>
+  <div class="tablewrap"><table>
+    <thead><tr><th>測試</th><th>結果</th><th>Warden 規則 / 訊息</th></tr></thead>
+    <tbody>
+      <tr><td>完整的 PoC DaemonSet(<code>collector-daemonset.yaml</code>)</td><td>❌</td><td><code>autogke-no-write-mode-hostpath</code>:兩個 hostPath 都是可寫的</td></tr>
+      <tr><td>DaemonSet:hostPort 8084</td><td>✅</td><td></td></tr>
+      <tr><td>DaemonSet:可寫的 <code>/var/lib/ray-collector</code></td><td>❌</td><td><code>autogke-no-write-mode-hostpath</code></td></tr>
+      <tr><td>DaemonSet:<strong>唯讀</strong> <code>/var/lib/kubelet/pods</code></td><td>❌</td><td><code>autogke-no-write-mode-hostpath</code>:路徑本身不允許</td></tr>
+      <tr><td>DaemonSet:可寫 <code>/var/lib/kubelet/pods</code> + HostToContainer</td><td>❌</td><td><code>autogke-no-write-mode-hostpath</code></td></tr>
+      <tr><td>DaemonSet:唯讀 <code>/var/log</code>(對照組)</td><td>✅</td><td></td></tr>
+      <tr><td>DaemonSet:<code>runAsUser: 0</code> + <code>DAC_OVERRIDE</code>/<code>FOWNER</code>/<code>CHOWN</code></td><td>✅</td><td></td></tr>
+      <tr><td>Ray Pod:Mode A(hostPath)</td><td>❌</td><td><code>autogke-no-write-mode-hostpath</code>(<code>ray-head</code> 和 <code>chown-ray-logs</code> 都被擋)</td></tr>
+      <tr><td>Ray Pod:Mode B(emptyDir)</td><td>✅</td><td></td></tr>
+      <tr><td>Ray Pod:現在的 sidecar</td><td>✅</td><td></td></tr>
+      <tr><td>CSI node plugin DaemonSet(privileged + Bidirectional + kubelet 目錄)</td><td>❌</td><td><code>autogke-disallow-privilege</code> + <code>autogke-no-write-mode-hostpath</code></td></tr>
+      <tr><td><code>CSIDriver</code> 物件;使用 inline csi volume 的 Pod</td><td>✅</td><td>能通過 admission,但 driver 本身跑不起來,Pod 實際上會卡在掛載</td></tr>
+      <tr><td>直接建 <code>WorkloadAllowlist</code></td><td>❌</td><td><code>autopilot-workload-allowlist-limitation</code></td></tr>
+      <tr><td><code>AllowlistSynchronizer</code> 指到自己的 bucket</td><td>❌</td><td><code>autopilot-allowlist-synchronizer-limitation</code></td></tr>
+    </tbody>
+  </table></div>
+  <p>錯誤訊息原文(節錄):</p>
+<pre><code>[denied by autogke-no-write-mode-hostpath]
+  hostPath volume kubelet-pods in container collector is accessed in write mode; disallowed in Autopilot.
+  hostPath volume k used in container c uses path /var/lib/kubelet/pods which is not allowed in Autopilot.
+    Allowed path prefixes for hostPath volumes are: [/var/log/].
+[denied by autogke-disallow-privilege]
+  container c is privileged; not allowed in Autopilot
+[denied by autopilot-workload-allowlist-limitation]
+  Allowlists cannot be installed directly. Please create an AllowlistSynchronizer.
+[denied by autopilot-allowlist-synchronizer-limitation]
+  Setting projectNumber and bucketName requires privileged admission control to be enabled.</code></pre>
+  <p>對社群結論的影響:在 Autopilot 上 sidecar 是唯一能用的方案,所以「sidecar 維持預設,DaemonSet 當選用方案」不只是偏好,而是必要。</p>
+
   <h2>9. 選項 3:CSI ephemeral volume</h2>
   <p><strong>inline 是什麼:</strong>volume 的定義直接寫在 Pod spec 的 <code>volumes:</code> 裡,不透過 PVC/PV。emptyDir、hostPath 其實都是 inline 寫法。CSI driver 一般的用法是 PVC → StorageClass → <code>CreateVolume</code>;inline 則是:</p>
 <pre><code>volumes:
@@ -367,6 +409,7 @@ Pod 結束      → NodeUnpublishVolume → driver 卸載 bind mount,立即回�
     <li>preStop 與 SIGTERM 的順序(<a href="https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#pod-termination">Pod termination</a>)。</li>
     <li>local-path provisioner 的 Retain 行為。</li>
     <li>microk8s 的 kubelet 路徑不同。</li>
+    <li>GKE 的「privileged admission control」是什麼、一般客戶能不能開(Autopilot 用自己的 bucket 建 <code>AllowlistSynchronizer</code> 時要求它)。</li>
   </ul>
 
   <h2>附錄:零碎釐清</h2>
@@ -398,7 +441,7 @@ Pod 結束      → NodeUnpublishVolume → driver 卸載 bind mount,立即回�
       <tr><td><a href="https://docs.ray.io/en/latest/cluster/kubernetes/user-guides/persist-kuberay-custom-resource-logs.html">Ray: Persist KubeRay custom resource logs</a></td><td>Ray 官方用 Fluent Bit sidecar 收集檔案日誌,並提到 DaemonSet</td><td>只確認頁面有提到 Fluent Bit、sidecar、DaemonSet</td></tr>
       <tr><td><a href="https://docs.ray.io/en/latest/ray-observability/user-guides/configure-logging.html">Ray: Configure logging</a></td><td><code>RAY_LOG_TO_STDERR</code></td><td><strong>未確認</strong>:抓到的 HTML 找不到這個字</td></tr>
       <tr><td><a href="https://docs.fluentbit.io/manual/pipeline/inputs/tail">Fluent Bit: Tail input</a></td><td>已刪除檔案的處理方式</td><td>未讀</td></tr>
-      <tr><td><a href="https://cloud.google.com/kubernetes-engine/docs/concepts/autopilot-security">GKE Autopilot security</a></td><td>Autopilot 限制 hostPath</td><td>只確認頁面有提到 <code>/var/log</code></td></tr>
+      <tr><td><a href="https://cloud.google.com/kubernetes-engine/docs/concepts/autopilot-security">GKE Autopilot security</a></td><td>Autopilot 限制 hostPath</td><td>只確認頁面有提到 <code>/var/log</code>;實際限制見第 8 節實測</td></tr>
     </tbody>
   </table></div>
   <p class="cap">kubelet 原始碼(固定 commit):<a href="https://github.com/kubernetes/kubernetes/blob/af991d1e737f96e66057956cc043a882a0e971a0/pkg/kubelet/volumemanager/populator/desired_state_of_world_populator.go#L244">desired_state_of_world_populator.go#L244</a> · <a href="https://github.com/kubernetes/kubernetes/blob/6e00db35f3eeca24773e7be027aa27371abe28a3/pkg/kubelet/pod_workers.go#L730-L734">pod_workers.go#L730-L734</a> · <a href="https://github.com/kubernetes/kubernetes/blob/f646fd34502055a5d62af1253e05547239c9a274/pkg/volume/emptydir/empty_dir.go#L586">empty_dir.go#L586</a></p>
