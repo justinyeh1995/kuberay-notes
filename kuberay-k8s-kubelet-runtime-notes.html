@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>kubelet &amp; Container Runtime</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+TC:wght@400;500;700&display=swap">
+<style>
+  :root {
+    --bg: #F3F6F6;
+    --surface: #FFFFFF;
+    --ink: #14232B;
+    --muted: #55676F;
+    --rule: #D3DDDE;
+    --accent: #0B7A75;
+    --accent-soft: #DDF0EE;
+    --warn: #A94A16;
+    --warn-soft: #F7E6DB;
+    --code-bg: #E8EFEF;
+    --font-body: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0E191E;
+      --surface: #142229;
+      --ink: #E2ECEE;
+      --muted: #93A5AC;
+      --rule: #26383F;
+      --accent: #4FC3BB;
+      --accent-soft: #123A3A;
+      --warn: #F0965E;
+      --warn-soft: #3A2417;
+      --code-bg: #1A2B32;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0E191E;
+    --surface: #142229;
+    --ink: #E2ECEE;
+    --muted: #93A5AC;
+    --rule: #26383F;
+    --accent: #4FC3BB;
+    --accent-soft: #123A3A;
+    --warn: #F0965E;
+    --warn-soft: #3A2417;
+    --code-bg: #1A2B32;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-body);
+    font-size: 16px;
+    line-height: 1.75;
+    padding-inline: 16px;
+    padding-block: 40px 72px;
+  }
+  main { max-width: 760px; margin-inline: auto; }
+  h1, h2, h3 { text-wrap: balance; line-height: 1.3; }
+  h1 { font-size: 2rem; font-weight: 700; margin: 0 0 8px; }
+  h2 { font-size: 1.3rem; font-weight: 700; margin: 56px 0 12px; padding-top: 24px; border-top: 1px solid var(--rule); }
+  h3 { font-size: 1.05rem; font-weight: 700; margin: 28px 0 6px; }
+  p { margin: 0 0 14px; max-width: 68ch; }
+  a { color: var(--accent); text-underline-offset: 3px; }
+  a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  code { font-family: var(--font-mono); font-size: 0.86em; background: var(--code-bg); padding: 1px 6px; border-radius: 4px; }
+  ul, ol { padding-left: 1.3em; margin: 0 0 14px; max-width: 68ch; }
+  li { margin-bottom: 6px; }
+
+  .meta { font-family: var(--font-mono); font-size: 0.78rem; color: var(--muted); letter-spacing: 0.02em; margin-bottom: 24px; }
+  .eyebrow { font-family: var(--font-mono); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); margin: 0 0 8px; }
+
+  .verdict { background: var(--accent-soft); border-radius: 6px; padding: 18px 20px; margin: 20px 0 8px; }
+  .verdict p:last-child, .verdict ul:last-child { margin-bottom: 0; }
+  .verdict strong { color: var(--accent); }
+
+  .q { font-weight: 700; margin: 32px 0 6px; }
+  .q::before { content: "Q  "; font-family: var(--font-mono); font-size: 0.78rem; color: var(--accent); letter-spacing: 0.06em; }
+
+  pre { background: var(--code-bg); border-radius: 6px; padding: 14px 16px; overflow-x: auto; margin: 0 0 16px; font-size: 0.82rem; line-height: 1.6; }
+  pre code { background: none; padding: 0; font-size: inherit; }
+  .cap { font-family: var(--font-mono); font-size: 0.74rem; color: var(--muted); margin: 0 0 6px; }
+
+  .tablewrap { overflow-x: auto; margin: 8px 0 16px; border: 1px solid var(--rule); border-radius: 6px; background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; min-width: 560px; font-size: 0.88rem; line-height: 1.55; }
+  th, td { text-align: left; vertical-align: top; padding: 10px 14px; border-bottom: 1px solid var(--rule); }
+  th { font-family: var(--font-mono); font-weight: 500; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+  tr:last-child td { border-bottom: none; }
+
+  .note { border-left: 3px solid var(--warn); background: var(--warn-soft); padding: 12px 16px; margin: 16px 0; border-radius: 0 6px 6px 0; }
+  .note p:last-child, .note ul:last-child { margin-bottom: 0; }
+
+  @media (max-width: 480px) {
+    h1 { font-size: 1.6rem; }
+    body { padding-block: 28px 56px; }
+  }
+
+  .flow { display: grid; gap: 6px; margin: 8px 0 18px; }
+  .round { font-family: var(--font-mono); font-size: 0.74rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; margin-top: 6px; }
+  .step { border: 1px solid var(--rule); border-left-width: 4px; background: var(--surface); border-radius: 6px; padding: 8px 14px; font-size: 0.92rem; }
+  .step.fail { border-left-color: var(--warn); }
+  .step.ok { border-left-color: var(--accent); }
+  .step.skip { border-style: dashed; color: var(--muted); }
+  .step b { font-family: var(--font-mono); font-weight: 500; }
+  .arrow { text-align: center; color: var(--muted); font-size: 0.84rem; line-height: 1.4; }
+  .ste { border: 1px solid var(--rule); background: var(--surface); border-radius: 6px; padding: 16px 20px; margin: 12px 0 16px; }
+  .ste h4 { font-size: 0.95rem; margin: 14px 0 6px; }
+  .ste h4:first-child { margin-top: 0; }
+  .ste ol { margin-bottom: 8px; }
+</style>
+</head>
+<body>
+<main>
+  <p class="eyebrow">Kubernetes 基礎 · kubelet · 延伸自 issue #5606</p>
+  <h1>kubelet &amp; Container Runtime</h1>
+  <p class="meta">整理自 2026-12-12 的問答 · 延伸自 <a href="kuberay-issue5606-access-options-notes.html">Issue 5606 Access Options &amp; Trade-offs</a>(根本原因:Ray 寫檔案,K8s 的標準出口只有 stdout) · 相關筆記:<a href="kuberay-k8s-components-and-test-layers-notes.html">Components and Test Layers</a></p>
+
+  <div class="verdict">
+    <p><strong>一句話:</strong>kubelet 自己不跑容器,它透過 CRI 指揮 runtime,自己保留「決定」的部分:日誌放哪、何時輪替、容器結束後何時清 volume。「runtime」又分兩層。<strong>CRI runtime</strong>(containerd、CRI-O)管容器的一生,它的 <strong>shim</strong> 替每個容器握著 stdout 並寫到 <code>/var/log/pods</code>;<strong>OCI runtime</strong>(runc、runsc、crun)只負責把程序啟動起來,跑完就退出,不寫日誌。</p>
+    <ul>
+      <li><code>/var/log/pods</code> 的路徑由 <strong>kubelet</strong> 指定,實際寫檔的是 <strong>shim</strong>。</li>
+      <li>stdout 能「不需要權限就被 node agent 讀到」,是因為 shim 這個節點層級的程序替每個容器把輸出搬到公開路徑。應用自己寫的檔案沒有經過 shim,沒有人幫它搬出 Pod。</li>
+    </ul>
+  </div>
+
+  <h2>1. kubelet 在 runtime 這一段做什麼</h2>
+  <p>kubelet 是每台節點上的 agent,把 apiserver 上的 Pod spec 變成節點上真的在跑的東西。跟 runtime 有關的部分,可以分成「kubelet 自己做」和「交給 runtime 做」:</p>
+  <div class="tablewrap"><table>
+    <thead><tr><th>事情</th><th>kubelet 自己做</th><th>交給 CRI runtime</th></tr></thead>
+    <tbody>
+      <tr><td>建立 Pod</td><td>依 spec 決定順序(init → sidecar → main)、準備 volume、算出 log 路徑</td><td><code>RunPodSandbox</code>、<code>CreateContainer</code>、<code>StartContainer</code></td></tr>
+      <tr><td>stdout 日誌</td><td>指定 <code>/var/log/pods/...</code> 路徑、輪替、<code>kubectl logs</code> 讀檔</td><td>shim 實際寫檔</td></tr>
+      <tr><td>容器狀態</td><td>PLEG 比對狀態、pod worker 推進 Pod 生命週期</td><td>回報容器狀態與退出碼</td></tr>
+      <tr><td>Volume</td><td>volume manager 掛載與清除(含 emptyDir <code>RemoveAll</code>)</td><td>只拿到 mount 清單,bind-mount 進容器</td></tr>
+      <tr><td>停止 Pod</td><td>送出 grace period、決定 preStop 與停止順序</td><td><code>StopContainer</code>(送 SIGTERM,逾時 SIGKILL)</td></tr>
+    </tbody>
+  </table></div>
+
+  <h2>2. 三層:kubelet、CRI runtime、OCI runtime</h2>
+<pre><code>kubelet ──CRI gRPC──▶ containerd ──▶ containerd-shim-runc-v2 ──▶ runc ──▶ 容器程序 (ray)
+                      (整台節點一個)   (每個容器/Pod 一個,常駐)    (跑完就結束)</code></pre>
+  <div class="tablewrap"><table>
+    <thead><tr><th>層級</th><th>例子</th><th>跟 stdout 日誌的關係</th></tr></thead>
+    <tbody>
+      <tr><td>kubelet</td><td>—</td><td><strong>決定位置</strong>:建立容器時透過 CRI 的 <code>CreateContainer</code> 傳入 <code>log_directory</code> / <code>log_path</code>,也就是 <code>/var/log/pods/&lt;ns&gt;_&lt;pod&gt;_&lt;uid&gt;/&lt;container&gt;/0.log</code>。日誌輪替也由 kubelet 負責(<code>containerLogMaxSize</code>)。</td></tr>
+      <tr><td>CRI runtime</td><td>containerd、CRI-O</td><td><strong>實際寫檔</strong>:由它的 shim(containerd 的 <code>containerd-shim-runc-v2</code>、CRI-O 的 <code>conmon</code>)寫入。</td></tr>
+      <tr><td>OCI runtime</td><td>runc、runsc(gVisor)、crun</td><td>只建立 namespace、cgroup 並 exec 程序,stdio 交給上一層的 shim,<strong>自己不寫日誌檔</strong>。</td></tr>
+    </tbody>
+  </table></div>
+  <p>CRI(Container Runtime Interface)是 kubelet 和 CRI runtime 之間的 gRPC 介面;OCI(Open Container Initiative)runtime spec 定義的是「給一個 bundle(rootfs + <code>config.json</code>),把容器跑起來」這一步。</p>
+
+  <h2>3. shim 是什麼</h2>
+  <p>shim 是<strong>每個容器各配一個</strong>的小型常駐程序,夾在 containerd 和容器程序中間。需要它是因為 runc 是「建好容器就結束」的工具:設好 namespace、cgroup,exec 容器程序之後自己就退出。容器程序總要有一個 parent 一直在旁邊,這個角色就是 shim。它做三件事:</p>
+  <ol>
+    <li><strong>握著 stdio:</strong>容器的 stdout/stderr pipe 接在 shim 身上。shim 讀出每一行,加上時間戳和 stream 標記,寫進 kubelet 指定的 <code>/var/log/pods/.../0.log</code>。</li>
+    <li><strong>當 subreaper:</strong>容器的主程序結束時,由 shim 收到退出碼並回報給 containerd。kubelet 看到的「容器結束」,訊號源頭就是這裡。</li>
+    <li><strong>讓 containerd 可以重啟:</strong>容器掛在 shim 底下,不是掛在 containerd 底下,所以 containerd 升級或重啟時,跑著的容器和日誌都不受影響。</li>
+  </ol>
+  <div class="tablewrap"><table>
+    <thead><tr><th>CRI runtime</th><th>OCI runtime</th><th>shim / monitor</th></tr></thead>
+    <tbody>
+      <tr><td>containerd</td><td>runc</td><td><code>containerd-shim-runc-v2</code></td></tr>
+      <tr><td>containerd</td><td>runsc(gVisor,GKE Sandbox)</td><td><code>containerd-shim-runsc-v1</code></td></tr>
+      <tr><td>CRI-O</td><td>runc / crun</td><td><code>conmon</code></td></tr>
+    </tbody>
+  </table></div>
+  <p>換成 runsc 時 shim 也跟著換,但 stdout 一樣落到 <code>/var/log/pods</code>。這是 CRI 層的約定,跟底下用哪個 OCI runtime 無關。</p>
+
+  <h2>4. stdout 從容器到 node agent</h2>
+<pre><code>ray 寫 stdout ─pipe─▶ shim ─寫檔─▶ /var/log/pods/&lt;ns&gt;_&lt;pod&gt;_&lt;uid&gt;/&lt;container&gt;/0.log
+                                         │
+                       kubelet 輪替;kubectl logs 由 kubelet 讀這個檔
+                                         │
+                       node agent(Fluent Bit 等)唯讀掛 /var/log 來 tail</code></pre>
+  <p>CRI 日誌格式每行是「時間戳 stream 標記 內容」,例如:</p>
+<pre><code>2026-12-12T10:00:00.123456789Z stdout F 2026-12-12 10:00:00 INFO worker.py:1 -- started
+2026-12-12T10:00:00.223456789Z stderr P (一行太長被切開的前半段)</code></pre>
+  <p><code>F</code> 表示完整一行,<code>P</code> 表示 partial(被切開的長行),node agent 要自己把 <code>P</code> 接回去。</p>
+
+  <h2>5. kubelet 怎麼知道容器結束</h2>
+<pre><code>容器程序退出 → shim 收到退出碼 → containerd 更新容器狀態
+  → kubelet PLEG(定期 relist,或 Evented PLEG 收事件)發現狀態改變
+  → pod worker 推進 Pod 狀態;所有容器都停了 → 設定 terminatedAt
+  → volume manager 把 Pod 的 volume 移出 desired state → emptyDir TearDown → RemoveAll</code></pre>
+  <p>這條鏈完全不看 Pod 物件上的 finalizer,所以 finalizer 救不了 emptyDir。<code>terminatedAt</code> 和 <code>RemoveAll</code> 這兩段有原始碼佐證,見 <a href="kuberay-issue5606-access-options-notes.html">Access Options</a> 第 4 節;PLEG 這段憑記憶,未查證。</p>
+
+  <h2>6. 容器檔案系統和 emptyDir 在哪</h2>
+  <ul>
+    <li><strong>容器檔案系統</strong>(例如沒掛 volume 的 <code>/tmp/ray</code>):containerd 的 <strong>snapshotter</strong>(通常是 overlayfs)在節點上的目錄,例如 <code>/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/&lt;id&gt;/fs</code>。路徑由 runtime 內部決定,不是公開約定。</li>
+    <li><strong>emptyDir</strong>:kubelet 的目錄 <code>/var/lib/kubelet/pods/&lt;uid&gt;/volumes/kubernetes.io~empty-dir/&lt;name&gt;</code>(<code>--root-dir</code> 可改)。路徑穩定,但底下也有其他 Pod 的 Secret。</li>
+    <li><strong>stdout</strong>:<code>/var/log/pods/...</code>,唯一「公開約定、而且沒有秘密」的位置。</li>
+  </ul>
+  <p>三者的資料都在節點磁碟上,差別只在路徑是不是公開約定、目錄裡還有什麼。這就是為什麼 GKE Autopilot 只開放唯讀的 <code>/var/log/</code>(見 <a href="kuberay-issue5606-access-options-notes.html">Access Options</a> 第 8 節實測)。</p>
+
+  <h2>7. 歷史:dockershim</h2>
+  <p>K8s 1.24 以前的 dockershim 時代,是 Docker 把日誌寫到 <code>/var/lib/docker/containers/&lt;id&gt;/&lt;id&gt;-json.log</code>(json-file 格式),kubelet 再在 <code>/var/log/pods</code>(以及 <code>/var/log/containers</code>)建 symlink 指過去。所以 <code>/var/log/pods</code> 一直是 kubelet 對外的約定路徑,實際寫檔的人換過。</p>
+
+  <h2>8. 跟 #5606 的關係</h2>
+  <p>History Server collector 要收的是 Ray 寫在 <code>/tmp/ray/session_*/logs</code> 的<strong>檔案樹</strong>,沒有經過 shim,所以落在容器檔案系統或 Pod 的 volume 裡。要從 Pod 外面讀,只能用 hostPath 或特權打穿節點層級(Mode A / B / CSI),或在 Pod 裡面放一個 sidecar。詳見 <a href="kuberay-issue5606-access-options-notes.html">Access Options</a> 第 2 節「根本原因」。</p>
+
+  <div class="note">
+    <p><strong>查證狀態:</strong>本篇內容憑記憶整理,還沒對原始碼或官方文件逐條查證。特別是:CRI 欄位名稱(<code>log_directory</code> / <code>log_path</code>)、<code>kubectl logs</code> 是否由 kubelet 直接讀檔、PLEG / Evented PLEG 的細節、snapshotter 的實際路徑、dockershim 時代 symlink 的確切位置。</p>
+  </div>
+
+  <h2>參考資料</h2>
+  <p>標記說明:<strong>未讀</strong>=只列出連結,內容憑記憶。</p>
+  <div class="tablewrap"><table>
+    <thead><tr><th>文件</th><th>用在哪</th><th>狀態</th></tr></thead>
+    <tbody>
+      <tr><td><a href="https://kubernetes.io/docs/concepts/cluster-administration/logging/">K8s: Logging Architecture</a></td><td><code>/var/log/pods</code>、kubelet 輪替</td><td>未讀</td></tr>
+      <tr><td><a href="https://github.com/kubernetes/cri-api/blob/master/pkg/apis/runtime/v1/api.proto">cri-api: api.proto</a></td><td><code>CreateContainer</code> 的 log 欄位</td><td>未讀</td></tr>
+      <tr><td><a href="https://github.com/kubernetes/design-proposals-archive/blob/main/node/kubelet-cri-logging.md">Design: kubelet CRI logging</a></td><td>CRI 日誌格式(<code>F</code> / <code>P</code>)</td><td>未讀</td></tr>
+      <tr><td><a href="https://kubernetes.io/docs/reference/command-line-tools-reference/kubelet/">K8s: kubelet 參考</a></td><td><code>containerLogMaxSize</code>、<code>--root-dir</code></td><td>未讀</td></tr>
+      <tr><td><a href="https://github.com/containerd/containerd/blob/main/core/runtime/v2/README.md">containerd: runtime v2 (shim)</a></td><td>shim 的角色</td><td>未讀</td></tr>
+      <tr><td><a href="https://github.com/opencontainers/runtime-spec">OCI runtime spec</a></td><td>OCI runtime 的範圍</td><td>未讀</td></tr>
+      <tr><td><a href="https://github.com/containers/conmon">conmon</a></td><td>CRI-O 的 monitor</td><td>未讀</td></tr>
+    </tbody>
+  </table></div>
+</main>
+</body>
+</html>
