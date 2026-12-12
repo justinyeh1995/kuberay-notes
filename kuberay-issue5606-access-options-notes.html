@@ -163,7 +163,18 @@
     </tbody>
   </table></div>
   <p>前四種都是「那個地方由別人管,DaemonSet 想辦法擠進去讀」,所以不是碰到權限問題就是碰到生命週期問題。CSI 把方向反過來:<strong>DaemonSet 建立那個地方,再交給 Ray Pod 掛進去寫。</strong></p>
-  <div class="note"><p>補充:Ray 寫的每個 byte 本來就落在節點磁碟上(容器檔案系統在 containerd 的 overlay 目錄,emptyDir 在 kubelet 目錄)。差別只在路徑是不是公開約定、目錄由誰管。容器檔案系統的路徑由 runtime 決定,不穩定,所以 B 必須保留 emptyDir。</p></div>
+  <div class="note"><p>補充:Ray 寫的每個 byte 本來就落在節點磁碟上(容器檔案系統在 containerd 的 overlay 目錄,emptyDir 在 kubelet 目錄)。差別只在路徑是不是公開約定、目錄由誰管。容器檔案系統的路徑由 CRI runtime(containerd / CRI-O)的 snapshotter 決定,不穩定,所以 B 必須保留 emptyDir。</p></div>
+
+  <h3>根本原因:Ray 寫檔案,K8s 的標準出口只有 stdout</h3>
+  <p>問題不只是 <code>/tmp/ray/session*</code> 這個路徑不標準,而是 <strong>Ray 把日誌寫成檔案,而 K8s 唯一標準、不需要權限的出口只有 stdout/stderr</strong>:</p>
+  <ul>
+    <li>容器的 stdout/stderr 由 CRI runtime(containerd / CRI-O)的 shim 寫到 <code>/var/log/pods/...</code>,路徑由 kubelet 建立容器時指定,是 CRI 的公開約定。runc、runsc 這類 OCI runtime 只負責啟動程序,不寫日誌檔。node agent 只要唯讀掛 <code>/var/log</code> 就讀得到,GKE Autopilot 也剛好只開放這個(第 8 節實測)。</li>
+    <li>寫成檔案的日誌,不管在哪個路徑,都在容器自己的檔案系統或 Pod 的 volume 裡,K8s 沒有標準方式讓 Pod 外面讀到。</li>
+    <li>把 Ray 改成寫到 <code>/var/log/ray/...</code> 也沒用:Ray Pod 得用<strong>可寫</strong>的 hostPath 掛它,而 Autopilot 對 <code>/var/log/</code> 只允許唯讀,PSA baseline 也禁止 hostPath。光換路徑解決不了。</li>
+    <li>唯一走標準路徑的是 <code>RAY_LOG_TO_STDERR=1</code>,但所有元件會混成一個串流,History Server 需要的 session/node 目錄結構、輪替檔處理都會丟掉(第 7 節)。</li>
+  </ul>
+  <div class="note"><p><strong>一句話:</strong>Ray 的日誌是「有結構的檔案樹」,K8s 的標準日誌通道是「每個容器一條 stdout 串流」,兩者對不上。sidecar 在 Pod 裡面跨過這道牆;DaemonSet 必須在節點層級打穿這道牆(hostPath 或特權)。</p></div>
+  <p>長期比較乾淨的解法在 Ray 上游:Ray 主動把日誌推出去,或輸出帶結構 metadata 的 stdout,讓 node agent 能重建目錄樹。可以在 #5606 留言當長期方向提。</p>
 
   <h2>3. 為什麼 Mode A 要在每個 Ray namespace 放寬 PSA</h2>
   <p class="q">DaemonSet 放在自己獨立的 namespace 不行嗎?</p>
@@ -243,7 +254,7 @@
   <div class="tablewrap"><table>
     <thead><tr><th>模式</th><th>做法</th><th>適用</th></tr></thead>
     <tbody>
-      <tr><td>Node-level agent(主流)</td><td>應用寫 stdout/stderr → runtime 落到 <code>/var/log/pods/...</code> → DaemonSet 唯讀讀取</td><td>寫 stdout 的應用</td></tr>
+      <tr><td>Node-level agent(主流)</td><td>應用寫 stdout/stderr → CRI runtime 落到 <code>/var/log/pods/...</code> → DaemonSet 唯讀讀取</td><td>寫 stdout 的應用</td></tr>
       <tr><td>Streaming sidecar</td><td>sidecar 把檔案 tail 到自己的 stdout</td><td>只寫檔案的應用</td></tr>
       <tr><td>Sidecar with logging agent</td><td>sidecar 讀檔直接送後端</td><td>只寫檔案的應用</td></tr>
     </tbody>
