@@ -177,6 +177,16 @@
   <p>長期比較乾淨的解法在 Ray 上游:Ray 主動把日誌推出去,或輸出帶結構 metadata 的 stdout,讓 node agent 能重建目錄樹。可以在 #5606 留言當長期方向提。</p>
 
   <h2>3. 為什麼 Mode A 要在每個 Ray namespace 放寬 PSA</h2>
+  <div class="note">
+    <p><strong>Ray 官方文件講的就是 Mode A,但只有一句話(12-13 確認):</strong><a href="https://docs.ray.io/en/latest/kuberay/user-guides/persist-kuberay-custom-resource-logs.html#daemonset">Persist KubeRay custom resource logs 的 Daemonset 節</a>整段只有一個段落,重點是 "With this strategy, it is key to mount the Ray container's <code>/tmp/ray</code> directory to the relevant <code>hostPath</code>."。沒有 YAML、沒有連結;整頁唯一的完整範例是 sidecar 節的 Fluent Bit sidecar + emptyDir。它沒交代的事,正好是 PoC 踩到的:</p>
+    <ul>
+      <li><strong>每個 Pod 要分開的路徑:</strong>同一節點多個 Ray Pod 共用主機 <code>/tmp/ray</code> 時,<code>session_latest</code> symlink 會互相覆蓋,也分不出檔案屬於哪個 Pod。PoC 用 <code>subPathExpr: $(POD_NAMESPACE)_$(POD_NAME)</code>。</li>
+      <li><strong>擁有者:</strong>kubelet 以 root 建立 hostPath 目錄,Ray 以 uid 1000 執行,PoC 因此需要 chown initContainer。</li>
+      <li><strong>清理:</strong>Pod 刪除後沒有人刪這個目錄,collector 要自己清,否則節點磁碟會滿。</li>
+      <li><strong>PSA:</strong>完全沒提每個 Ray namespace 都要放寬(本節)。</li>
+    </ul>
+    <p>推論:那段是寫給「Fluent Bit 把檔案往外送」的一般用途,沒考慮 History Server 需要的 session/node 結構與多租戶。(引文是逐字;其餘依頁面轉述,未讀全文。)</p>
+  </div>
   <p class="q">DaemonSet 放在自己獨立的 namespace 不行嗎?</p>
   <p>PoC 已經這樣做了(<code>collector-daemonset.yaml:4-10</code>,<code>ray-collector</code> namespace 設成 privileged)。問題不在 DaemonSet:</p>
   <ul>
@@ -261,7 +271,7 @@
   </table></div>
   <p>標準解成立的前提:<code>/var/log/pods</code> 是 CRI logging 定義的公開路徑,而且 agent 即時 tail、一直開著 fd。Fluent Bit 套不上 Ray 的原因:</p>
   <ol>
-    <li><strong>它也要讀得到 Ray 的檔案</strong>,所以 A/B 問題原封不動。唯一走標準路徑的方式是 <code>RAY_LOG_TO_STDERR=1</code>(印象中 Ray 官方不建議,會讓 dashboard 日誌檢視失效,未查證)。</li>
+    <li><strong>它也要讀得到 Ray 的檔案</strong>,所以 A/B 問題原封不動。唯一走標準路徑的方式是 <code>RAY_LOG_TO_STDERR=1</code>。Ray 官方明確寫 "this practice isn't recommended"(<a href="https://docs.ray.io/en/latest/kuberay/user-guides/persist-kuberay-custom-resource-logs.html">Persist KubeRay custom resource logs</a> 的「Redirecting Ray logs to stderr」節,12-13 確認);會不會讓 dashboard 日誌檢視失效,頁面沒說,仍未查證。</li>
     <li><strong>History Server 要特定格式</strong>:依 session/node 分目錄(node ID 要問 Ray)、輪替檔與 active 檔分開處理、session marker、<code>prev-logs</code> 補傳語意。Fluent Bit 的 S3 output 用自己的 tag/時間規則切檔;改寫 stderr 則所有元件混成一個串流。</li>
     <li><strong>events 和 dashboard 快照</strong>不是 log shipper 的工作。</li>
   </ol>
@@ -416,7 +426,7 @@ Pod 結束      → NodeUnpublishVolume → driver 卸載 bind mount,立即回�
   <ul>
     <li><code>CSIDriver</code> 設定 <code>podInfoOnMount: true</code> 後,kubelet 會傳 Pod 名稱/namespace/UID 給 driver。</li>
     <li>Fluent Bit 對已刪除檔案的實際行為;Ray worker 日誌檔多久才建立;tmpfs 被 umount 時開著的 fd 會怎樣。</li>
-    <li><code>RAY_LOG_TO_STDERR</code> 的官方說明(<a href="https://docs.ray.io/en/latest/ray-observability/user-guides/configure-logging.html">Configure logging</a> 頁抓到的 HTML 找不到這個字)。</li>
+    <li><code>RAY_LOG_TO_STDERR</code> 會不會讓 dashboard 日誌檢視失效(官方只說不建議,沒說原因)。</li>
     <li>preStop 與 SIGTERM 的順序(<a href="https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#pod-termination">Pod termination</a>)。</li>
     <li>local-path provisioner 的 Retain 行為。</li>
     <li>microk8s 的 kubelet 路徑不同。</li>
@@ -449,8 +459,8 @@ Pod 結束      → NodeUnpublishVolume → driver 卸載 bind mount,立即回�
       <tr><td><a href="https://kubernetes-csi.github.io/docs/ephemeral-local-volumes.html">kubernetes-csi: Ephemeral Local Volumes</a></td><td>driver 負責刪除、可在 unpublish 回傳後才刪、安全責任</td><td>逐字</td></tr>
       <tr><td><a href="https://kubernetes-csi.github.io/docs/csi-driver-object.html">kubernetes-csi: CSIDriver Object</a></td><td><code>volumeLifecycleModes: Ephemeral</code></td><td>逐字(<code>podInfoOnMount</code> 細節未確認)</td></tr>
       <tr><td><a href="https://github.com/rancher/local-path-provisioner">local-path-provisioner</a></td><td>選項 4 的本地型 provisioner</td><td>未讀</td></tr>
-      <tr><td><a href="https://docs.ray.io/en/latest/cluster/kubernetes/user-guides/persist-kuberay-custom-resource-logs.html">Ray: Persist KubeRay custom resource logs</a></td><td>Ray 官方用 Fluent Bit sidecar 收集檔案日誌,並提到 DaemonSet</td><td>只確認頁面有提到 Fluent Bit、sidecar、DaemonSet</td></tr>
-      <tr><td><a href="https://docs.ray.io/en/latest/ray-observability/user-guides/configure-logging.html">Ray: Configure logging</a></td><td><code>RAY_LOG_TO_STDERR</code></td><td><strong>未確認</strong>:抓到的 HTML 找不到這個字</td></tr>
+      <tr><td><a href="https://docs.ray.io/en/latest/kuberay/user-guides/persist-kuberay-custom-resource-logs.html">Ray: Persist KubeRay custom resource logs</a></td><td>Fluent Bit sidecar 範例;Daemonset 節;<code>RAY_LOG_TO_STDERR</code> 不建議</td><td><strong>逐字</strong>(12-13):Daemonset 節那一句、"this practice isn't recommended";其餘摘要</td></tr>
+      <tr><td><a href="https://docs.ray.io/en/latest/ray-observability/user-guides/configure-logging.html">Ray: Configure logging</a></td><td><code>RAY_LOG_TO_STDERR</code></td><td>這頁找不到這個字;官方說明改見上一列</td></tr>
       <tr><td><a href="https://docs.fluentbit.io/manual/pipeline/inputs/tail">Fluent Bit: Tail input</a></td><td>已刪除檔案的處理方式</td><td>未讀</td></tr>
       <tr><td><a href="https://cloud.google.com/kubernetes-engine/docs/concepts/autopilot-security">GKE Autopilot security</a></td><td>Autopilot 限制 hostPath</td><td>只確認頁面有提到 <code>/var/log</code>;實際限制見第 8 節實測</td></tr>
     </tbody>
