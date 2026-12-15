@@ -118,7 +118,7 @@
 <pre><code>cd ~/review-pr/kuberay
 
 kind create cluster --image=kindest/node:v1.35.0
-# 部署 operator：照 ray-operator/DEVELOPMENT.md 走
+# 部署 operator：見下方「部署 KubeRay operator」
 
 kubectl apply -f historyserver/config/rustfs.yaml
 kubectl -n rustfs-dev port-forward svc/rustfs-service 9001:9001 9000:9000   # 另開一個 terminal
@@ -128,6 +128,40 @@ kind load docker-image historyserver:v0.1.0
 kind load docker-image collector:v0.1.0
 
 kubectl apply -f historyserver/config/service_account.yaml</code></pre>
+
+  <h3>部署 KubeRay operator</h3>
+  <p>整理自 <code>ray-operator/DEVELOPMENT.md</code>。kind cluster 上面已經用 v1.35.0 建好，這裡不用再建。</p>
+
+  <p class="cap">方式 A：operator 跑在 cluster 裡（測 history server 用這個就好）</p>
+<pre><code>cd ~/review-pr/kuberay/ray-operator
+
+# 1. build image（會先跑 make build 編 Go，再 build image）
+IMG=kuberay/operator:nightly make docker-build
+
+# 2. 把 image 載進 kind
+kind load docker-image kuberay/operator:nightly
+
+# 3. 用 repo 裡的 Helm chart 安裝，CRD 會一起裝
+helm install kuberay-operator \
+  --set image.repository=kuberay/operator \
+  --set image.tag=nightly \
+  ../helm-chart/kuberay-operator
+
+# 4. 確認 operator 有起來
+kubectl get pods
+kubectl logs deployments/kuberay-operator</code></pre>
+  <ul>
+    <li>已經裝過的話，把第 3 步的 <code>helm install</code> 換成 <code>helm upgrade --install</code>。改完 code 重 build 之後，要再 load image 並執行 <code>kubectl rollout restart deployment kuberay-operator</code>。</li>
+    <li>文件裡還有一步「Keep consistency」：有改 RBAC 或 CRD 才需要同步。只動 history server 時可以跳過。</li>
+  </ul>
+
+  <p class="cap">方式 B：operator 跑在 cluster 外（想用 IDE 下中斷點 debug operator 時才用）</p>
+<pre><code>cd ~/review-pr/kuberay
+make -C ray-operator install    # 只裝 CRD
+make -C ray-operator build
+./ray-operator/bin/manager -leader-election-namespace default -use-kubernetes-proxy</code></pre>
+
+  <div class="note"><p><strong>不建議用 <code>hack/local_deploy.sh</code>：</strong>這支 script 會一次跑完方式 A，但每次都會刪掉再重建 kind cluster，而且預設用 <code>KIND_NODE_IMAGE="kindest/node:v1.29.0"</code>。這樣 RustFS 和已經上傳的 session 資料都會不見，版本也不到 v1.35.0。真的要用的話，要先改掉 <code>KIND_NODE_IMAGE</code>。</p></div>
 
   <h2>2. 在本機跑 history server</h2>
   <p>改 code 時重編比較快。</p>
