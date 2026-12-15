@@ -102,7 +102,7 @@
 <main>
   <p class="eyebrow">KubeRay History Server · /api/cluster_status</p>
   <h1>History Server cluster_status 手動測試</h1>
-  <p class="meta">整理自 2026-12-10 · branch <code>fix/historyserver-pg-resource-usage</code>（commit <code>6cfd0bbf</code>，placement group 資源併入 cluster_status usage）· 參考文件 <code>historyserver/docs/set_up_historyserver.md</code></p>
+  <p class="meta">整理自 2026-12-10 · branch <code>fix/historyserver-pg-resource-usage</code>（commit <code>6cfd0bbf</code>，placement group 資源併入 cluster_status usage）· 原始實作 PR <a href="https://github.com/kuberay-project/kuberay/pull/4421">#4421</a>（v1.6，closes #4381）· 參考文件 <code>historyserver/docs/set_up_historyserver.md</code></p>
 
   <div class="verdict">
     <p><strong>一句話:</strong>叢集還活著時先用 live session 抓 Ray 自己的 <code>?format=1</code> 輸出當基準，叢集關掉後再用 dead session 抓 history server 重建的結果，兩份 diff。</p>
@@ -112,7 +112,7 @@
     </ul>
   </div>
 
-  <div class="note"><p>#4399 跟這個無關，那是 RayJob SidecarMode 的 <code>SidecarSubmitterRestart</code> feature gate PR。</p></div>
+  <div class="note"><p><code>/api/cluster_status</code> 是在 <a href="https://github.com/kuberay-project/kuberay/pull/4421">#4421</a> 實作的（記在 <code>~/dev-notes/kuberay/kuberay-contributions-2026-tsc.md</code>）。不要跟 #4399 搞混，那是 RayJob SidecarMode 的 <code>SidecarSubmitterRestart</code> feature gate PR。</p></div>
 
   <h2>1. 環境準備</h2>
 <pre><code>cd ~/review-pr/kuberay
@@ -198,6 +198,43 @@ curl -s -b ~/cookies.txt "http://localhost:8080/api/cluster_status" | jq     # �
 
 diff /tmp/live.txt /tmp/dead.txt</code></pre>
 
+  <h3>預期輸出（#4421 的範例）</h3>
+  <p class="cap">dead cluster，<code>?format=1</code> 的 <code>data.clusterStatus</code></p>
+<pre><code>======== Autoscaler status: 2026-01-28 08:06:19.000000 ========
+Node status
+---------------------------------------------------------------
+Active:
+ (no active nodes)
+Idle:
+ 1 cpu
+ 1 headgroup
+Pending:
+ (unavailable in history server)
+Recent failures:
+ (unavailable in history server)
+
+Resources
+---------------------------------------------------------------
+Total Usage:
+ 0/2 CPU
+ 0B/11.18GiB memory
+ 0B/2.41GiB object_store_memory
+
+From request_resources:
+ (unavailable in history server)
+Pending Demands:
+ (no resource demands)</code></pre>
+  <p>不帶 <code>format</code> 時，回傳 <code>"result": true</code>、<code>"msg": "Got cluster status."</code>，而 <code>autoscalingStatus</code>、<code>autoscalingError</code>、<code>clusterStatus</code> 都是 <code>null</code>。</p>
+
+  <h3>dead 輸出是怎麼重建的</h3>
+  <ul>
+    <li><code>debug_state.txt</code> → node 數量（active / idle）和資源 total / usage。</li>
+    <li>job_events（session 範圍）→ tasks / actors 的 pending demands，只會列出叢集結束時還在等資源的。</li>
+    <li>時間戳 → 取最後一個 task / actor 的 EndTime，沒有的話退回用 session 資料夾名稱。</li>
+    <li>autoscaler 的狀態沒有保存 → <code>Pending:</code>、<code>Recent failures:</code>、<code>From request_resources:</code> 都是 placeholder。</li>
+  </ul>
+  <div class="note"><p><strong>diff 時本來就會不同的地方：</strong>上面那三段 placeholder 和時間戳，dead 跟 live 一定對不上。比對 PG 修改時只看 <code>Total Usage</code> 那一段就好。</p></div>
+
   <h3>要確認的地方（PG 修改）</h3>
   <ul>
     <li>Usage 區塊不應該再出現 <code>CPU_group_&lt;pg_id&gt;</code>、<code>CPU_group_0_&lt;pg_id&gt;</code> 這類一行一行的資源。</li>
@@ -207,8 +244,11 @@ diff /tmp/live.txt /tmp/dead.txt</code></pre>
 
   <h2>6. 自動化測試</h2>
 <pre><code>cd historyserver
-go test ./pkg/historyserver/ -run 'TestFormatStatus|TestParsePlacementGroupResource' -v</code></pre>
-  <div class="note"><p>e2e 雖然有 <code>testLiveClusterStatus</code> / <code>testDeadClusterStatus</code>（<code>historyserver/test/e2e/historyserver_test.go</code>），但 <code>TestHistoryServer</code> 的 test case 清單裡沒有註冊它們，所以這兩個目前不會跑到。</p></div>
+go test ./pkg/historyserver/ -run 'TestFormatStatus|TestParsePlacementGroupResource' -v
+
+# e2e（#4421 用的指令）
+go test -v ./test/e2e/... -run "TestHistoryServer" -timeout 30m</code></pre>
+  <div class="note"><p>#4421 當時的 e2e 有跑到 cluster_status。但現在 <code>testLiveClusterStatus</code> / <code>testDeadClusterStatus</code>（<code>historyserver/test/e2e/historyserver_test.go</code>）沒有註冊在 <code>TestHistoryServer</code> 的 test case 清單裡，所以上面的 e2e 指令目前不會測到 cluster_status，看起來是後來被拿掉了。</p></div>
 </main>
 </body>
 </html>
