@@ -249,6 +249,35 @@ go test ./pkg/historyserver/ -run 'TestFormatStatus|TestParsePlacementGroupResou
 # e2e（#4421 用的指令）
 go test -v ./test/e2e/... -run "TestHistoryServer" -timeout 30m</code></pre>
   <div class="note"><p>#4421 當時的 e2e 有跑到 cluster_status。但現在 <code>testLiveClusterStatus</code> / <code>testDeadClusterStatus</code>（<code>historyserver/test/e2e/historyserver_test.go</code>）沒有註冊在 <code>TestHistoryServer</code> 的 test case 清單裡，所以上面的 e2e 指令目前不會測到 cluster_status，看起來是後來被拿掉了。</p></div>
+
+  <h2>7. History Server 進 beta 之後，跟 #4421 的差異</h2>
+  <p>大方向一樣（enter_cluster 拿 cookie → curl <code>/api/cluster_status</code>），上面的步驟已經是照 beta 之後的行為寫的。跟 #4421 那時不同的地方：</p>
+
+  <h3>enter_cluster 的路徑多了 kind 這一段</h3>
+  <ul>
+    <li>#4421 的寫法是 <code>/enter_cluster/default/raycluster-historyserver/$SESSION</code>，現在要寫成 <code>/enter_cluster/{namespace}/{raycluster|rayjob}/{name}/{session}</code>。</li>
+    <li>session 那段可以寫 <code>latest</code>，也可以整段省略。kind 不對會回 400。</li>
+  </ul>
+
+  <h3>dead session 改成用到才載入，而且有 cache</h3>
+  <p>來自 beta 系列 PR：<a href="https://github.com/kuberay-project/kuberay/pull/4795">#4795</a> lazy loading、<a href="https://github.com/kuberay-project/kuberay/pull/4796">#4796</a> LRU cache、<a href="https://github.com/kuberay-project/kuberay/pull/4960">#4960</a> byte-based cache。</p>
+  <ul>
+    <li>打 enter_cluster 時，history server 才會把那個 session 從儲存空間讀成 snapshot，放進 LRU cache。<code>?format=1</code> 就是從這份 snapshot 算出來的。</li>
+    <li>snapshot 被清出 cache 後，<code>?format=1</code> 會回 <strong>503 <code>session snapshot not in cache; reload via /enter_cluster</code></strong>，重新打一次 enter_cluster 就好。不是 bug。</li>
+    <li>預設最多 100 個 session、總量 2Gi，閒置太久也會被清掉，可以用 <code>--session-cache-size</code>、<code>--session-cache-max-memory</code>、<code>--session-cache-ttl</code> 調整。</li>
+  </ul>
+
+  <h3>還在跑的 cluster 預設不會轉發到 live dashboard</h3>
+  <ul>
+    <li><code>--enable-live-clusters</code> 預設是 false。這時 <code>/live</code> 會回 404，還在跑的 cluster 也是讀儲存空間裡已經上傳的資料。要看比較新的資料，加 <code>?reload=true</code>。</li>
+    <li>第 4 步要拿 live 輸出當基準，所以一定要加 <code>--enable-live-clusters=true</code>。</li>
+  </ul>
+
+  <h3>master 上的 #5527（這個分支還沒有）</h3>
+  <ul>
+    <li><a href="https://github.com/kuberay-project/kuberay/pull/5527">#5527</a>：手動用 <code>reload=true</code> 時，如果已經看到 RayCluster CR 不見了，就直接算作第一次確認 cluster 已結束。之後背景 reload 只要再等 30 秒，不用等 60 秒。</li>
+    <li>只影響 cluster 剛關掉時多快能拿到 dead 資料，<code>cluster_status</code> 的內容和測法都一樣。</li>
+  </ul>
 </main>
 </body>
 </html>
