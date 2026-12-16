@@ -108,7 +108,7 @@
     <p><strong>一句話:</strong>叢集還活著時先用 live session 抓 Ray 自己的 <code>?format=1</code> 輸出當基準，叢集關掉後再用 dead session 抓 history server 重建的結果，兩份 diff。</p>
     <ul>
       <li><strong>kind node 至少要 v1.35.0</strong>（repo 文件裡寫的 v1.29.0 不夠新）。</li>
-      <li><code>config/rayjob.yaml</code> 本身就會建一個 detached placement group <code>test_pg</code>（<code>{"CPU": 0.5}</code>），可以直接拿來驗 PG 相關的修改。</li>
+      <li><code>config/rayjob.yaml</code> 本身會建一個 detached placement group <code>test_pg</code>（<code>{"CPU": 0.5}</code>），但沒有東西排進去，PG 用量永遠是 0。要驗 PG 用量，改用第 8 節的 PG 版 manifest。</li>
     </ul>
   </div>
 
@@ -174,9 +174,10 @@ export S3_REGION=test S3_ENDPOINT=localhost:9000 S3_BUCKET=ray-historyserver \
 
   <h2>3. 送出 RayJob</h2>
 <pre><code>kubectl apply -f historyserver/config/rayjob.yaml</code></pre>
+  <div class="note"><p><strong>重跑要先刪再 apply：</strong>跑完的 RayJob CR 會停在 <code>SUCCEEDED</code> / <code>Complete</code>，再 apply 同一份 yaml 只會顯示 <code>unchanged</code>，不會重跑。用 <code>kubectl delete -f ...</code> 再 <code>kubectl apply -f ...</code>。刪 RayJob 不影響已經上傳的 session，重跑會多一個新的 session。</p></div>
 
   <h2>4. 叢集還活著時：先拿 Ray 自己的輸出</h2>
-  <p>live session 會直接轉發到 Ray Dashboard，所以這份就是 Ray 實際的結果，拿來當比對基準。叢集會在 job 結束後 30 秒被刪掉，要在那之前打。</p>
+  <p>live session 會直接轉發到 Ray Dashboard，所以這份就是 Ray 實際的結果，拿來當比對基準。叢集會在 job 結束後被刪掉（<code>config/rayjob.yaml</code> 現在是 <code>ttlSecondsAfterFinished: 90</code>，不是文件寫的 30 秒），要在那之前打。</p>
 <pre><code>curl -c ~/cookies.txt "http://localhost:8080/enter_cluster/default/rayjob/rayjob-historyserver/live"
 curl -s -b ~/cookies.txt "http://localhost:8080/api/cluster_status?format=1" | jq -r .data.clusterStatus &gt; /tmp/live.txt
 
@@ -187,7 +188,7 @@ kubectl exec $HEAD -c ray-head -- ray status</code></pre>
   <h2>5. 叢集關掉後：打 dead cluster 版本</h2>
   <p>這部分是 history server 自己重建的結果。</p>
 <pre><code>kubectl wait rayjob/rayjob-historyserver --for=jsonpath='{.status.jobStatus}=SUCCEEDED' --timeout=5m
-# 等 30s TTL，或直接 kubectl delete -f historyserver/config/rayjob.yaml 觸發上傳
+# 等 TTL（目前 90 秒），或直接 kubectl delete -f historyserver/config/rayjob.yaml 觸發上傳
 
 curl -s "http://localhost:8080/clusters" | jq          # 找出 sessionName
 SESSION="session_xxxx"
@@ -231,14 +232,15 @@ Pending Demands:
     <li><code>debug_state.txt</code> → node 數量（active / idle）和資源 total / usage。</li>
     <li>job_events（session 範圍）→ tasks / actors 的 pending demands，只會列出叢集結束時還在等資源的。</li>
     <li>時間戳 → 取最後一個 task / actor 的 EndTime，沒有的話退回用 session 資料夾名稱。</li>
-    <li>autoscaler 的狀態沒有保存 → <code>Pending:</code>、<code>Recent failures:</code>、<code>From request_resources:</code> 都是 placeholder。</li>
+    <li>autoscaler 的狀態沒有保存 → <code>Pending:</code>、<code>From request_resources:</code> 是 placeholder。</li>
+    <li><code>Recent failures:</code> 在 #4421 時也是 placeholder，但現在會有實際內容（實測是 <code>(no failures)</code>，跟 <code>ray status</code> 一樣）。</li>
   </ul>
-  <div class="note"><p><strong>diff 時本來就會不同的地方：</strong>上面那三段 placeholder 和時間戳，dead 跟 live 一定對不上。比對 PG 修改時只看 <code>Total Usage</code> 那一段就好。</p></div>
+  <div class="note"><p><strong>diff 時本來就會不同的地方：</strong><code>Pending</code>、<code>From request_resources</code> 兩段 placeholder 和時間戳，dead 跟 live 一定對不上（live 的時間戳是 head pod 的時區，history server 是 UTC）。node 的排列順序也可能不同。比對 PG 修改時只看 <code>Total Usage</code> 那一段就好。</p></div>
 
   <h3>要確認的地方（PG 修改）</h3>
   <ul>
     <li>Usage 區塊不應該再出現 <code>CPU_group_&lt;pg_id&gt;</code>、<code>CPU_group_0_&lt;pg_id&gt;</code> 這類一行一行的資源。</li>
-    <li>CPU 那行應該要跟 <code>ray status</code> 一樣，把 reservation 標在旁邊，例如 <code>0.5/2.0 CPU (0.5 used of 0.5 reserved in placement groups)</code>。</li>
+    <li>CPU 那行應該要跟 <code>ray status</code> 一樣，把 reservation 標在旁邊，例如實測的 <code>0.7/2.0 CPU (0.5 used of 1.0 reserved in placement groups)</code>（見第 8 節）。</li>
   </ul>
   <p>要拿到修改前的對照，可以 checkout <code>HEAD~1</code> 重編 history server，再打同一個 dead session。資料已經在 RustFS 裡，不用重跑 job。</p>
 
@@ -277,6 +279,59 @@ go test -v ./test/e2e/... -run "TestHistoryServer" -timeout 30m</code></pre>
   <ul>
     <li><a href="https://github.com/kuberay-project/kuberay/pull/5527">#5527</a>：手動用 <code>reload=true</code> 時，如果已經看到 RayCluster CR 不見了，就直接算作第一次確認 cluster 已結束。之後背景 reload 只要再等 30 秒，不用等 60 秒。</li>
     <li>只影響 cluster 剛關掉時多快能拿到 dead 資料，<code>cluster_status</code> 的內容和測法都一樣。</li>
+  </ul>
+  <h2>8. 實測紀錄（2026-12-16，PR #5538）</h2>
+  <p>這個分支就是 <a href="https://github.com/kuberay-project/kuberay/pull/5538">PR #5538</a>（<code>dundysm</code>，head <code>6cfd0bbf</code>）。</p>
+
+  <h3>PG 版 manifest</h3>
+  <p>位置：<code>~/adhoc/historyserver-pg/rayjob-pg.yaml</code>（沒有進 repo）。從 <code>historyserver/config/rayjob.yaml</code> 複製出來，只改了 <code>sample_code.py</code> 最後那段：</p>
+<pre><code>pg = placement_group([{"CPU": 0.5}, {"CPU": 0.5}], strategy="PACK", lifetime="detached", name="test_pg")
+ray.get(pg.ready())
+
+from ray.util.scheduling_strategies import PlacementGroupSchedulingStrategy
+
+@ray.remote(num_cpus=0.5)
+class PGActor:
+    def ping(self): return "ok"
+
+# bundle 0 有 detached actor 佔用；bundle 1 只預留、沒在用
+pg_actor = PGActor.options(
+    name="pg_actor", lifetime="detached",
+    scheduling_strategy=PlacementGroupSchedulingStrategy(placement_group=pg, placement_group_bundle_index=0),
+).remote()
+ray.get(pg_actor.ping.remote())
+
+# PG 外再放一個 detached actor（Counter，0.1 CPU）
+non_pg_actor = Counter.options(name="non_pg_actor", lifetime="detached").remote()
+ray.get(non_pg_actor.get_count.remote())
+
+time.sleep(180)   # 留 3 分鐘抓 live</code></pre>
+  <ul>
+    <li>兩個 bundle：node 上會有 <code>CPU_group_0_&lt;pg&gt;</code>、<code>CPU_group_1_&lt;pg&gt;</code>、<code>CPU_group_&lt;pg&gt;</code>，可以驗 index 那一層有沒有正確併起來。</li>
+    <li>用 detached actor，job 結束後還活著，dead 那份也會帶著 PG 用量。</li>
+    <li>head 是 <code>num-cpus: 0</code>，worker 有 2 CPU，放得下。</li>
+  </ul>
+<pre><code>kubectl delete -f historyserver/config/rayjob.yaml
+kubectl apply  -f ~/adhoc/historyserver-pg/rayjob-pg.yaml</code></pre>
+
+  <h3>結果</h3>
+  <div class="tablewrap"><table>
+    <tr><th>來源</th><th>CPU 那行</th></tr>
+    <tr><td>live <code>?format=1</code></td><td><code>0.7/2.0 CPU (0.5 used of 1.0 reserved in placement groups)</code></td></tr>
+    <tr><td><code>ray status</code></td><td><code>0.7/2.0 CPU (0.5 used of 1.0 reserved in placement groups)</code></td></tr>
+    <tr><td>dead <code>?format=1</code></td><td><code>0.6000000000000001/2.0 CPU (0.5 used of 1.0 reserved in placement groups)</code></td></tr>
+  </table></div>
+  <ul>
+    <li><strong>PG 合併是對的：</strong><code>(0.5 used of 1.0 reserved ...)</code> 三份一樣，也沒有 <code>CPU_group_*</code> 一行一行列出來。</li>
+    <li><strong>0.7 vs 0.6 不是 bug：</strong>live 時還有範例 scenario 4 的 <code>counter = Counter.remote()</code>（0.1 CPU，不是 detached），driver 結束就消失了。dead 那份只剩 <code>pg_actor</code> 0.5 + <code>non_pg_actor</code> 0.1。</li>
+    <li><strong><code>0.6000000000000001</code> 是 bug：</strong><code>debug_state.txt</code> 裡 base CPU 的原始 used 是 1.1（兩個 bundle 的預留 1.0 + PG 外 0.1），新加的 <code>used = used - reserved + reservedUsed</code> 算成 <code>1.1 - 1.0 + 0.5</code>，float64 有誤差，<code>formatPythonFloat</code> 又原樣印出來。建議減完四捨五入到 4 位小數（Ray 資源最小單位是 0.0001：<a href="https://github.com/ray-project/ray/blob/6af4b47275be8a9744942b59e15be1196b545631/doc/source/core/scheduling/resources.md?plain=1#L156">文件</a>、<a href="https://github.com/ray-project/ray/blob/6af4b47275be8a9744942b59e15be1196b545631/src/ray/common/constants.h#L23"><code>kResourceUnitScaling = 10000</code></a>）。已留 <a href="https://github.com/kuberay-project/kuberay/pull/5538#discussion_r4942357942">review comment</a>。</li>
+  </ul>
+
+  <h3>踩到的坑</h3>
+  <ul>
+    <li><strong>RustFS 的資料重開機後就沒了：</strong>VM 重開機後 bucket 是空的，<code>/clusters</code> 回 <code>[]</code>，之前的 dead session 全部消失，要重跑 job。</li>
+    <li><strong>不要把要留的東西放 <code>/tmp</code>：</strong>重開機會被清掉。這次的 manifest、live / dead / <code>ray status</code> 輸出都放在 <code>~/adhoc/historyserver-pg/</code>。</li>
+    <li><strong>重開機後背景程序也要重開：</strong>RustFS 的 port-forward 和本機 history server 都要重新跑。kind cluster 本身會自己起來。</li>
   </ul>
 </main>
 </body>
