@@ -333,6 +333,34 @@ kubectl apply  -f ~/adhoc/historyserver-pg/rayjob-pg.yaml</code></pre>
     <li><strong>不要把要留的東西放 <code>/tmp</code>：</strong>重開機會被清掉。這次的 manifest、live / dead / <code>ray status</code> 輸出都放在 <code>~/adhoc/historyserver-pg/</code>。</li>
     <li><strong>重開機後背景程序也要重開：</strong>RustFS 的 port-forward 和本機 history server 都要重新跑。kind cluster 本身會自己起來。</li>
   </ul>
+  <h3>作者修完後重測</h3>
+  <p>修法預期是減完之後四捨五入到 4 位小數：<code>used = math.Round((used-reserved+reservedUsed)*1e4) / 1e4</code>。</p>
+<pre><code># 1. 拉作者的新 commit
+cd ~/review-pr/kuberay
+gh pr checkout 5538          # 或 git pull，確認 HEAD 換成新的 sha
+git log -1 --oneline
+
+# 2. 重編、重啟本機 history server（舊的 process 要先停掉）
+cd historyserver &amp;&amp; make buildhistoryserver
+export S3_REGION=test S3_ENDPOINT=localhost:9000 S3_BUCKET=ray-historyserver \
+  AWS_ACCESS_KEY_ID=rustfsadmin AWS_SECRET_ACCESS_KEY=rustfsadmin AWS_SESSION_TOKEN= \
+  S3FORCE_PATH_STYLE=true S3DISABLE_SSL=true
+./output/bin/historyserver --storage-backend=s3 --use-kubernetes-proxy=true --enable-live-clusters=true
+
+# 3. 不用重跑 job，直接打同一個 dead session
+curl -s localhost:8080/clusters | jq -r '.[] | "\(.name)  \(.sessionName)"'
+SESSION="session_xxxx"
+curl -c ~/cookies.txt "http://localhost:8080/enter_cluster/default/rayjob/rayjob-historyserver/$SESSION"
+curl -s -b ~/cookies.txt "http://localhost:8080/api/cluster_status?format=1" | jq -r .data.clusterStatus
+# 預期：0.6/2.0 CPU (0.5 used of 1.0 reserved in placement groups)
+
+# 4. 單元測試
+go test ./pkg/historyserver/ -run 'TestFormatStatus' -v</code></pre>
+  <ul>
+    <li>確認 PR 有補 1.1 / 1.0 / 0.5 這組數字的 test case（預期印出 <code>0.6</code>）。</li>
+    <li>history server 重啟後 cache 是空的，要重新打一次 enter_cluster 才會載入 snapshot。</li>
+  </ul>
+  <div class="note"><p><strong>前提是中間沒有重開機。</strong>重開機的話 RustFS 的資料會不見：先把 port-forward 和 history server 重新開起來，再用 <code>~/adhoc/historyserver-pg/rayjob-pg.yaml</code> 先刪再 apply 重跑一次 job，等 RayCluster 被刪掉後再打新的 dead session。</p></div>
 </main>
 </body>
 </html>
