@@ -119,19 +119,19 @@
   <div class="verdict">
     <p><strong>一句話:</strong>Ray 把日誌寫成<strong>檔案</strong>,而且 History Server 需要保留<strong>目錄結構</strong>,剛好落在業界「應用寫 stdout、DaemonSet 讀 <code>/var/log/pods</code>」這個標準解沒涵蓋的那一格。所以拿掉 sidecar 時,問題會收斂到「Ray 寫到哪個 volume、那個地方歸誰管、DaemonSet 怎麼讀到」。</p>
     <ul>
-      <li><strong>Mode A(hostPath):</strong>沒有 race,但<strong>每個跑 Ray 的 namespace 都要放寬 PSA</strong>。企業環境幾乎一定會擋。</li>
-      <li><strong>Mode B(emptyDir + 讀 kubelet 目錄):</strong>Ray Pod 不需要權限,但有刪除 race,而且 DaemonSet 讀得到<strong>全節點所有 Pod 的 Secret</strong>。</li>
-      <li><strong>Pod finalizer 救不了 B:</strong>kubelet 只看容器有沒有結束,不看 finalizer(有原始碼佐證)。</li>
+      <li><strong>選項 1(hostPath):</strong>沒有 race,但<strong>每個跑 Ray 的 namespace 都要放寬 PSA</strong>。企業環境幾乎一定會擋。</li>
+      <li><strong>選項 2(emptyDir + 讀 kubelet 目錄):</strong>Ray Pod 不需要權限,但有刪除 race,而且 DaemonSet 讀得到<strong>全節點所有 Pod 的 Secret</strong>。</li>
+      <li><strong>Pod finalizer 救不了選項 2:</strong>kubelet 只看容器有沒有結束,不看 finalizer(有原始碼佐證)。</li>
       <li><strong>現在的 sidecar 也有尾端 race:</strong>它跟 Ray 同時收到 SIGTERM。</li>
-      <li><strong>候選的第三條路:CSI ephemeral volume</strong>,由 collector 自己當 CSI driver(inline 或每個 Pod 一個 PVC),同時避開 A 和 B 各自的弱點,代價是多一個 driver 要維護。</li>
+      <li><strong>候選的第三條路:CSI ephemeral volume</strong>,由 collector 自己當 CSI driver(inline 或每個 Pod 一個 PVC),同時避開選項 1 和 2 各自的弱點,代價是多一個 driver 要維護。</li>
     </ul>
   </div>
 
   <div class="note">
     <p><strong>對 <a href="kuberay-issue5606-daemonset-collector-survey-notes.html">Survey(12-06)</a> 的更新:</strong></p>
     <ul>
-      <li><strong>建議方向:</strong>Survey 建議「要提供 DaemonSet 模式就用 Mode A」。這次的判斷是企業環境會強力避免 Mode A(每個租戶 namespace 都要放寬 PSA),而 Mode B 也有全節點 Secret 暴露的問題(第 8 節),所以多評估了 CSI / PVC 路線(第 9 節)。</li>
-      <li><strong><code>medium: Memory</code>:</strong>Survey 寫 Mode B「看不到」。很可能是錯的:tmpfs 由 kubelet 掛在主機同一個路徑,DS 設了 <code>mountPropagation: HostToContainer</code> 就看得到(見附錄,未實驗)。</li>
+      <li><strong>建議方向:</strong>Survey 建議「要提供 DaemonSet 模式就用選項 1」。這次的判斷是企業環境會強力避免選項 1(每個租戶 namespace 都要放寬 PSA),而選項 2 也有全節點 Secret 暴露的問題(第 8 節),所以多評估了 CSI / PVC 路線(第 9 節)。</li>
+      <li><strong><code>medium: Memory</code>:</strong>Survey 寫選項 2「看不到」。很可能是錯的:tmpfs 由 kubelet 掛在主機同一個路徑,DS 設了 <code>mountPropagation: HostToContainer</code> 就看得到(見附錄,未實驗)。</li>
       <li><strong><code>STOP_ON</code> 預設值:</strong>Survey 記的是一律預設 <code>containers-exited</code>;現在改成依 mode 決定,emptydir 預設 <code>terminating</code>(第 6 節)。</li>
     </ul>
   </div>
@@ -143,7 +143,7 @@
   <div class="tablewrap"><table>
     <thead><tr><th>職責</th><th>程式碼</th><th>依賴</th><th>DaemonSet 化之後</th></tr></thead>
     <tbody>
-      <tr><td>日誌檔</td><td><code>logcollector/runtime/logcollector/</code></td><td>共用 emptyDir</td><td><strong>卡住的地方</strong>,就是 A/B 之爭</td></tr>
+      <tr><td>日誌檔</td><td><code>logcollector/runtime/logcollector/</code></td><td>共用 emptyDir</td><td><strong>卡住的地方</strong>,就是選項 1/2 之爭</td></tr>
       <tr><td>Ray events</td><td><code>eventcollector/</code>,<code>cmd/collector/main.go:35</code> 的 <code>:8084</code></td><td>localhost</td><td>PoC 改成 <code>HOST_IP:8084/v1/events/&lt;ns&gt;/&lt;pod&gt;</code>,用 URL path 標記來源 Pod</td></tr>
       <tr><td>Dashboard 快照</td><td><code>startup_endpoints.go</code>、<code>endpoint_fetch_once.go</code></td><td>localhost / Pod IP</td><td>跨 Pod 打 Pod IP,要注意 NetworkPolicy</td></tr>
     </tbody>
@@ -151,19 +151,20 @@
   <p>照 K8s 官方 <a href="https://kubernetes.io/docs/concepts/cluster-administration/logging/">Logging Architecture</a> 的分類,現在的 collector 屬於 <strong>sidecar with logging agent</strong>(自己讀檔、自己上傳),但它比一般 logging agent 多了 events 和 dashboard 兩個職責,是專為 History Server 設計的 sidecar。</p>
 
   <h2>2. 心智模型:Ray 寫到某個 volume,DaemonSet 從同一個地方讀</h2>
+  <p class="cap">命名:選項 1 = hostPath(舊稱 Mode A)· 選項 2 = emptyDir + 讀 kubelet 目錄(舊稱 Mode B)· 選項 3 = CSI ephemeral volume · 選項 4 = generic ephemeral volume + local-path。前一篇 Survey 和 PoC 程式碼仍用 Mode A/B、<code>hostpath</code>/<code>emptydir</code>。</p>
   <p><strong>關鍵問題是「那個地方歸誰管」</strong>,不是 volume 的類型名稱。</p>
   <div class="tablewrap"><table>
     <thead><tr><th>Ray 寫到</th><th>誰建立、誰刪除</th><th>DaemonSet 怎麼讀到</th><th>卡在哪</th></tr></thead>
     <tbody>
-      <tr><td>emptyDir(Mode B)</td><td>kubelet,容器結束就刪</td><td>掛整個 <code>/var/lib/kubelet/pods</code></td><td>race;讀得到全節點 Secret</td></tr>
-      <tr><td>hostPath(Mode A)</td><td>Ray Pod 自己指定,沒人刪</td><td>掛同一個主機路徑</td><td>Ray Pod 要特權</td></tr>
+      <tr><td>emptyDir(選項 2)</td><td>kubelet,容器結束就刪</td><td>掛整個 <code>/var/lib/kubelet/pods</code></td><td>race;讀得到全節點 Secret</td></tr>
+      <tr><td>hostPath(選項 1)</td><td>Ray Pod 自己指定,沒人刪</td><td>掛同一個主機路徑</td><td>Ray Pod 要特權</td></tr>
       <tr><td>PVC,節點本地型(local-path + Retain)</td><td>provisioner</td><td>掛 provisioner 根目錄</td><td>叢集不一定有;PV 清理</td></tr>
       <tr><td>PVC,共享型(RWX)</td><td>儲存後端</td><td>直接掛同一個 PVC,甚至不需要是 DaemonSet</td><td>成本、效能;很多叢集沒有 RWX</td></tr>
       <tr><td><strong>csi(自己的 driver)</strong></td><td><strong>DaemonSet 自己</strong></td><td>本來就是它的目錄</td><td>要寫 CSI driver</td></tr>
     </tbody>
   </table></div>
   <p>前四種都是「那個地方由別人管,DaemonSet 想辦法擠進去讀」,所以不是碰到權限問題就是碰到生命週期問題。CSI 把方向反過來:<strong>DaemonSet 建立那個地方,再交給 Ray Pod 掛進去寫。</strong></p>
-  <div class="note"><p>補充:Ray 寫的每個 byte 本來就落在節點磁碟上(容器檔案系統在 containerd 的 overlay 目錄,emptyDir 在 kubelet 目錄)。差別只在路徑是不是公開約定、目錄由誰管。容器檔案系統的路徑由 CRI runtime(containerd / CRI-O)的 snapshotter 決定,不穩定,所以 B 必須保留 emptyDir。</p></div>
+  <div class="note"><p>補充:Ray 寫的每個 byte 本來就落在節點磁碟上(容器檔案系統在 containerd 的 overlay 目錄,emptyDir 在 kubelet 目錄)。差別只在路徑是不是公開約定、目錄由誰管。容器檔案系統的路徑由 CRI runtime(containerd / CRI-O)的 snapshotter 決定,不穩定,所以選項 2 必須保留 emptyDir。</p></div>
 
   <h3>根本原因:Ray 寫檔案,K8s 的標準出口只有 stdout</h3>
   <p>問題不只是 <code>/tmp/ray/session*</code> 這個路徑不標準,而是 <strong>Ray 把日誌寫成檔案,而 K8s 唯一標準、不需要權限的出口只有 stdout/stderr</strong>:</p>
@@ -176,9 +177,9 @@
   <div class="note"><p><strong>一句話:</strong>Ray 的日誌是「有結構的檔案樹」,K8s 的標準日誌通道是「每個容器一條 stdout 串流」,兩者對不上。sidecar 在 Pod 裡面跨過這道牆;DaemonSet 必須在節點層級打穿這道牆(hostPath 或特權)。</p></div>
   <p>長期比較乾淨的解法在 Ray 上游:Ray 主動把日誌推出去,或輸出帶結構 metadata 的 stdout,讓 node agent 能重建目錄樹。可以在 #5606 留言當長期方向提。</p>
 
-  <h2>3. 為什麼 Mode A 要在每個 Ray namespace 放寬 PSA</h2>
+  <h2>3. 為什麼選項 1 要在每個 Ray namespace 放寬 PSA</h2>
   <div class="note">
-    <p><strong>Ray 官方文件講的就是 Mode A,但只有一句話(12-13 確認):</strong><a href="https://docs.ray.io/en/latest/kuberay/user-guides/persist-kuberay-custom-resource-logs.html#daemonset">Persist KubeRay custom resource logs 的 Daemonset 節</a>整段只有一個段落,重點是 "With this strategy, it is key to mount the Ray container's <code>/tmp/ray</code> directory to the relevant <code>hostPath</code>."。沒有 YAML、沒有連結;整頁唯一的完整範例是 sidecar 節的 Fluent Bit sidecar + emptyDir。它沒交代的事,正好是 PoC 踩到的:</p>
+    <p><strong>Ray 官方文件講的就是選項 1,但只有一句話(12-13 確認):</strong><a href="https://docs.ray.io/en/latest/kuberay/user-guides/persist-kuberay-custom-resource-logs.html#daemonset">Persist KubeRay custom resource logs 的 Daemonset 節</a>整段只有一個段落,重點是 "With this strategy, it is key to mount the Ray container's <code>/tmp/ray</code> directory to the relevant <code>hostPath</code>."。沒有 YAML、沒有連結;整頁唯一的完整範例是 sidecar 節的 Fluent Bit sidecar + emptyDir。它沒交代的事,正好是 PoC 踩到的:</p>
     <ul>
       <li><strong>每個 Pod 要分開的路徑:</strong>同一節點多個 Ray Pod 共用主機 <code>/tmp/ray</code> 時,<code>session_latest</code> symlink 會互相覆蓋,也分不出檔案屬於哪個 Pod。PoC 用 <code>subPathExpr: $(POD_NAMESPACE)_$(POD_NAME)</code>。</li>
       <li><strong>擁有者:</strong>kubelet 以 root 建立 hostPath 目錄,Ray 以 uid 1000 執行,PoC 因此需要 chown initContainer。</li>
@@ -191,7 +192,7 @@
   <p>PoC 已經這樣做了(<code>collector-daemonset.yaml:4-10</code>,<code>ray-collector</code> namespace 設成 privileged)。問題不在 DaemonSet:</p>
   <ul>
     <li><strong>PSA 檢查的是每個 Pod 的 spec,規則取自那個 Pod 所在 namespace 的設定。</strong></li>
-    <li>Mode A 的 hostPath 寫在 <strong>Ray Pod</strong> 的 spec 裡(<code>raycluster-hostpath.yaml:62-66</code>),Ray Pod 在使用者的 namespace。</li>
+    <li>選項 1 的 hostPath 寫在 <strong>Ray Pod</strong> 的 spec 裡(<code>raycluster-hostpath.yaml:62-66</code>),Ray Pod 在使用者的 namespace。</li>
     <li>volume 是 Pod 自己的東西,DaemonSet 不能把它的 hostPath「借給」別的 Pod。</li>
   </ul>
   <p class="q">為什麼 Ray Pod 一定要自己掛 hostPath?</p>
@@ -199,14 +200,14 @@
   <div class="tablewrap"><table>
     <thead><tr><th></th><th>Ray Pod</th><th>DaemonSet</th></tr></thead>
     <tbody>
-      <tr><td>Mode A</td><td>寫 hostPath,<strong>每個使用者 namespace 都要放寬</strong></td><td>讀 + 清理 hostPath,只放寬一個 namespace</td></tr>
-      <tr><td>Mode B</td><td>emptyDir,<strong>不需要權限</strong></td><td>讀 + 搬檔 <code>/var/lib/kubelet/pods</code>,只放寬一個 namespace</td></tr>
+      <tr><td>選項 1</td><td>寫 hostPath,<strong>每個使用者 namespace 都要放寬</strong></td><td>讀 + 清理 hostPath,只放寬一個 namespace</td></tr>
+      <tr><td>選項 2</td><td>emptyDir,<strong>不需要權限</strong></td><td>讀 + 搬檔 <code>/var/lib/kubelet/pods</code>,只放寬一個 namespace</td></tr>
     </tbody>
   </table></div>
   <p><a href="https://kubernetes.io/docs/concepts/security/pod-security-standards/">Pod Security Standards</a>:baseline 禁止 <code>spec.volumes[*].hostPath</code>;restricted 允許的 volume 類型是 configMap、csi、downwardAPI、emptyDir、ephemeral、persistentVolumeClaim、projected、secret。</p>
-  <p>沒加 PSA label 的 namespace 預設不檢查,所以在 kind 或自建叢集裡 Mode A 直接能跑。只有管理員強制 baseline/restricted,或用了 Kyverno、Gatekeeper、<a href="https://cloud.google.com/kubernetes-engine/docs/concepts/autopilot-security">GKE Autopilot</a> 這類政策時才會被擋。</p>
+  <p>沒加 PSA label 的 namespace 預設不檢查,所以在 kind 或自建叢集裡選項 1 直接能跑。只有管理員強制 baseline/restricted,或用了 Kyverno、Gatekeeper、<a href="https://cloud.google.com/kubernetes-engine/docs/concepts/autopilot-security">GKE Autopilot</a> 這類政策時才會被擋。</p>
 
-  <h2>4. Mode B 的刪除 race:finalizer 為什麼沒用</h2>
+  <h2>4. 選項 2 的刪除 race:finalizer 為什麼沒用</h2>
   <p class="q">emptyDir 跟著 Pod 的生命週期,加 finalizer 讓 Pod 晚點刪不行嗎?</p>
   <p>不行。finalizer 留住的是 <strong>API 物件</strong>,不是節點上的 volume。kubelet 原始碼(2026-12-08 讀 master,下面連結固定在當時各檔案最新的 commit):</p>
   <ol>
@@ -218,7 +219,7 @@
                                   (Pod 物件還卡在 Terminating 等 finalizer,但目錄已經沒了)</code></pre>
   <div class="note"><p>官方 <a href="https://kubernetes.io/docs/concepts/storage/volumes/#emptydir">Volumes</a> 文件只說 emptyDir "is deleted when the Pod is removed from that node",沒定義 removed 是什麼時候。「容器結束就刪」只有原始碼能證明。</p></div>
 
-  <h3>B 的其他補救方式</h3>
+  <h3>選項 2 的其他補救方式</h3>
   <div class="tablewrap"><table>
     <thead><tr><th>解法</th><th>能補上尾端日誌嗎</th><th>代價</th></tr></thead>
     <tbody>
@@ -230,7 +231,7 @@
       <tr><td>接受遺失(Fluent Bit 的做法)</td><td>不行</td><td>best-effort</td></tr>
     </tbody>
   </table></div>
-  <p><strong>結論:</strong>在 B 裡要做到不掉尾端日誌,Pod 內就得有一個比 Ray 容器活得更久的東西,而那本質上就是 sidecar,跟 #5606 的目標衝突。</p>
+  <p><strong>結論:</strong>在選項 2 裡要做到不掉尾端日誌,Pod 內就得有一個比 Ray 容器活得更久的東西,而那本質上就是 sidecar,跟 #5606 的目標衝突。</p>
 
   <h2>5. 現在的 sidecar 也有尾端 race</h2>
   <p><code>collector.go:73-133</code> 的 <code>Run</code>,收到 <code>stop</code>(<code>cmd/collector/main.go:280-317</code>,SIGTERM → <code>close(stop)</code>)之後:</p>
@@ -251,13 +252,13 @@
     <thead><tr><th>情況</th><th>final flush 時機</th><th>Ray 的 shutdown log</th></tr></thead>
     <tbody>
       <tr><td>現在的 sidecar</td><td>SIGTERM 當下,跟 Ray 同時</td><td>之後寫的拿不到</td></tr>
-      <tr><td>Mode A + <code>containers-exited</code></td><td>Ray 全部結束後</td><td><strong>拿得到</strong>(hostPath 留住檔案)</td></tr>
-      <tr><td>Mode B + <code>containers-exited</code></td><td>Ray 全部結束後</td><td><strong>很可能整批拿不到</strong>(kubelet 已 <code>RemoveAll</code>)</td></tr>
-      <tr><td>Mode B + <code>terminating</code></td><td>看到 <code>deletionTimestamp</code> 時</td><td>跟 sidecar 一樣</td></tr>
+      <tr><td>選項 1 + <code>containers-exited</code></td><td>Ray 全部結束後</td><td><strong>拿得到</strong>(hostPath 留住檔案)</td></tr>
+      <tr><td>選項 2 + <code>containers-exited</code></td><td>Ray 全部結束後</td><td><strong>很可能整批拿不到</strong>(kubelet 已 <code>RemoveAll</code>)</td></tr>
+      <tr><td>選項 2 + <code>terminating</code></td><td>看到 <code>deletionTimestamp</code> 時</td><td>跟 sidecar 一樣</td></tr>
     </tbody>
   </table></div>
   <p><strong>改動:</strong>新增 <code>resolveStopOn(mode, stopOn)</code>,<code>emptydir</code> 預設 <code>terminating</code>、<code>hostpath</code> 預設 <code>containers-exited</code>;明確設定的值照用,但 <code>emptydir</code> + <code>containers-exited</code> 印警告;不合法的值直接 fatal(原本寫錯會默默當成 <code>containers-exited</code>)。</p>
-  <p><strong>帶去社群的說法:</strong>Mode B 能做到跟現在的 sidecar 一樣的保證,Mode A 能比 sidecar 更好。</p>
+  <p><strong>帶去社群的說法:</strong>選項 2 能做到跟現在的 sidecar 一樣的保證,選項 1 能比 sidecar 更好。</p>
 
   <h2>7. 為什麼不直接用 DaemonSet + Fluent Bit</h2>
   <p class="q">DaemonSet 當 log collector 不是有標準解嗎?</p>
@@ -271,16 +272,16 @@
   </table></div>
   <p>標準解成立的前提:<code>/var/log/pods</code> 是 CRI logging 定義的公開路徑,而且 agent 即時 tail、一直開著 fd。Fluent Bit 套不上 Ray 的原因:</p>
   <ol>
-    <li><strong>它也要讀得到 Ray 的檔案</strong>,所以 A/B 問題原封不動。唯一走標準路徑的方式是 <code>RAY_LOG_TO_STDERR=1</code>。Ray 官方明確寫 "this practice isn't recommended"(<a href="https://docs.ray.io/en/latest/kuberay/user-guides/persist-kuberay-custom-resource-logs.html">Persist KubeRay custom resource logs</a> 的「Redirecting Ray logs to stderr」節,12-13 確認);會不會讓 dashboard 日誌檢視失效,頁面沒說,仍未查證。</li>
+    <li><strong>它也要讀得到 Ray 的檔案</strong>,所以選項 1/2 的問題原封不動。唯一走標準路徑的方式是 <code>RAY_LOG_TO_STDERR=1</code>。Ray 官方明確寫 "this practice isn't recommended"(<a href="https://docs.ray.io/en/latest/kuberay/user-guides/persist-kuberay-custom-resource-logs.html">Persist KubeRay custom resource logs</a> 的「Redirecting Ray logs to stderr」節,12-13 確認);會不會讓 dashboard 日誌檢視失效,頁面沒說,仍未查證。</li>
     <li><strong>History Server 要特定格式</strong>:依 session/node 分目錄(node ID 要問 Ray)、輪替檔與 active 檔分開處理、session marker、<code>prev-logs</code> 補傳語意。Fluent Bit 的 S3 output 用自己的 tag/時間規則切檔;改寫 stderr 則所有元件混成一個串流。</li>
     <li><strong>events 和 dashboard 快照</strong>不是 log shipper 的工作。</li>
   </ol>
   <p><strong>一句話:</strong>Fluent Bit 是通用搬運工具,History Server collector 是懂 Ray 的領域工具;換進來,存取問題沒變,還要重做格式、events 和 dashboard。Ray 官方的 <a href="https://docs.ray.io/en/latest/cluster/kubernetes/user-guides/persist-kuberay-custom-resource-logs.html">KubeRay 日誌持久化文件</a>本身用的就是 Fluent Bit <strong>sidecar</strong>。</p>
 
   <h2>8. 企業環境的考量</h2>
-  <p>Mode A 會被強力避免(每個租戶 namespace 放寬 PSA)。但 <strong>Mode B 也會被挑戰</strong>:</p>
+  <p>選項 1 會被強力避免(每個租戶 namespace 放寬 PSA)。但 <strong>選項 2 也會被挑戰</strong>:</p>
   <ul>
-    <li>B 的 DaemonSet 掛整個 <code>/var/lib/kubelet/pods</code>,而且目前是可寫的(要搬檔到 <code>prev-logs/</code>)。</li>
+    <li>選項 2 的 DaemonSet 掛整個 <code>/var/lib/kubelet/pods</code>,而且目前是可寫的(要搬檔到 <code>prev-logs/</code>)。</li>
     <li>底下有節點上所有 Pod 的 <code>kubernetes.io~secret</code>、<code>kubernetes.io~projected</code>,包括 Secret 和 ServiceAccount token。</li>
     <li>hostPath 沒辦法只開放 <code>empty-dir/ray-logs</code>。被攻破就等於整個節點所有工作負載的憑證外洩。</li>
     <li>Fluent Bit 只掛 <code>/var/log</code>,裡面沒有秘密,差距就在這裡。</li>
@@ -288,8 +289,8 @@
   <div class="tablewrap"><table>
     <thead><tr><th></th><th>企業會挑戰的點</th></tr></thead>
     <tbody>
-      <tr><td>Mode A</td><td>每個租戶 namespace 放寬 PSA</td></tr>
-      <tr><td>Mode B</td><td>一個能讀全節點 Secret 的可寫 DaemonSet</td></tr>
+      <tr><td>選項 1</td><td>每個租戶 namespace 放寬 PSA</td></tr>
+      <tr><td>選項 2</td><td>一個能讀全節點 Secret 的可寫 DaemonSet</td></tr>
       <tr><td>sidecar</td><td>不需要特權;每個 Pod 多一個容器;尾端 best-effort(改 native sidecar 可補)</td></tr>
     </tbody>
   </table></div>
@@ -298,9 +299,9 @@
   <h3>GKE Autopilot 實測(2026-12-12)</h3>
   <p>環境:GKE Autopilot <code>1.36.4-gke.2377003</code>,us-central1。全部用 <code>kubectl apply --dry-run=server</code>,所以只驗證 admission(GKE Warden webhook),Pod 沒有真的跑起來。DaemonSet 一次只測一個因素,Ray Pod 是從 <code>config/daemonset/</code> 和 <code>config/raycluster.yaml</code> 的 head template 抽出來的。測完當天刪除 cluster。</p>
   <div class="note">
-    <p><strong>結論:在 Autopilot 上 A、B、CSI 三條路都走不通,只有 sidecar 可以。</strong></p>
+    <p><strong>結論:在 Autopilot 上選項 1、2、3 三條路都走不通,只有 sidecar 可以。</strong></p>
     <ul>
-      <li>Mode B 連唯讀都不行:<code>/var/lib/kubelet/pods</code> 這個路徑本身就被擋,hostPath 只允許 <code>/var/log/</code> 開頭,而且只能唯讀。</li>
+      <li>選項 2 連唯讀都不行:<code>/var/lib/kubelet/pods</code> 這個路徑本身就被擋,hostPath 只允許 <code>/var/log/</code> 開頭,而且只能唯讀。</li>
       <li>hostPort、root + capabilities 都通過,所以 events 走 <code>HOST_IP:8084</code> 不是問題,卡住的只有日誌的讀取。</li>
       <li>客戶不能自己把 workload 加進白名單,只能用 Google 認可的來源。</li>
     </ul>
@@ -315,8 +316,8 @@
       <tr><td>DaemonSet:可寫 <code>/var/lib/kubelet/pods</code> + HostToContainer</td><td>❌</td><td><code>autogke-no-write-mode-hostpath</code></td></tr>
       <tr><td>DaemonSet:唯讀 <code>/var/log</code>(對照組)</td><td>✅</td><td></td></tr>
       <tr><td>DaemonSet:<code>runAsUser: 0</code> + <code>DAC_OVERRIDE</code>/<code>FOWNER</code>/<code>CHOWN</code></td><td>✅</td><td></td></tr>
-      <tr><td>Ray Pod:Mode A(hostPath)</td><td>❌</td><td><code>autogke-no-write-mode-hostpath</code>(<code>ray-head</code> 和 <code>chown-ray-logs</code> 都被擋)</td></tr>
-      <tr><td>Ray Pod:Mode B(emptyDir)</td><td>✅</td><td></td></tr>
+      <tr><td>Ray Pod:選項 1(hostPath)</td><td>❌</td><td><code>autogke-no-write-mode-hostpath</code>(<code>ray-head</code> 和 <code>chown-ray-logs</code> 都被擋)</td></tr>
+      <tr><td>Ray Pod:選項 2(emptyDir)</td><td>✅</td><td></td></tr>
       <tr><td>Ray Pod:現在的 sidecar</td><td>✅</td><td></td></tr>
       <tr><td>CSI node plugin DaemonSet(privileged + Bidirectional + kubelet 目錄)</td><td>❌</td><td><code>autogke-disallow-privilege</code> + <code>autogke-no-write-mode-hostpath</code></td></tr>
       <tr><td><code>CSIDriver</code> 物件;使用 inline csi volume 的 Pod</td><td>✅</td><td>能通過 admission,但 driver 本身跑不起來,Pod 實際上會卡在掛載</td></tr>
@@ -350,7 +351,7 @@
 Pod 結束      → NodeUnpublishVolume → driver 卸載 bind mount,立即回傳
                                     → 背景 final flush、上傳 → 刪目錄</code></pre>
   <div class="tablewrap"><table>
-    <thead><tr><th>問題</th><th>A</th><th>B</th><th>CSI</th></tr></thead>
+    <thead><tr><th>問題</th><th>選項 1</th><th>選項 2</th><th>選項 3(CSI)</th></tr></thead>
     <tbody>
       <tr><td>Ray Pod 放寬 PSA</td><td>需要</td><td>不需要</td><td><strong>不需要</strong>(restricted 允許 <code>csi</code>)</td></tr>
       <tr><td>刪除 race</td><td>沒有</td><td>有</td><td><strong>沒有</strong></td></tr>
@@ -378,7 +379,7 @@ Pod 結束      → NodeUnpublishVolume → driver 卸載 bind mount,立即回�
     <li>Ray Pod 的 volume 要從 emptyDir 改成 csi,可由 KubeRay operator 注入。</li>
     <li><strong>安全責任在 driver</strong>:"CSI driver vendors that choose to support ephemeral inline volumes are responsible for secure handling of these volumes"。driver 絕不能接受「指定路徑」的 <code>volumeAttributes</code>,路徑只能依 Pod UID 自己決定,否則就是變相開放 hostPath。</li>
     <li><strong>不計入 ephemeral-storage</strong>(<a href="https://kubernetes.io/docs/concepts/storage/ephemeral-volumes/">Ephemeral Volumes</a>,摘要):磁碟上限要 driver 自己控管。</li>
-    <li><strong>建立不能失敗</strong>(同頁,摘要):driver 掛掉時新的 Ray Pod 起不來。這是 sidecar、A、B 都沒有的新故障模式。</li>
+    <li><strong>建立不能失敗</strong>(同頁,摘要):driver 掛掉時新的 Ray Pod 起不來。這是 sidecar、選項 1、2 都沒有的新故障模式。</li>
   </ul>
 
   <h3>為什麼一定要 inline?建 PVC 有何不好?</h3>
@@ -413,12 +414,12 @@ Pod 結束      → NodeUnpublishVolume → driver 卸載 bind mount,立即回�
       <li>要不要在 #5606 留言;留言要不要帶推薦結論。</li>
       <li>帶去社群的核心問題:<strong>尾端日誌要保證到什麼程度?</strong>
         <ol>
-          <li>包含 Ray shutdown log 都不能掉 → Mode A、native sidecar,或 CSI</li>
-          <li>只要 KubeRay 主動刪除時不掉 → Mode B + operator 層刪除閘門(改 reconcile)</li>
-          <li>best-effort → Mode B</li>
+          <li>包含 Ray shutdown log 都不能掉 → 選項 1、native sidecar,或 CSI</li>
+          <li>只要 KubeRay 主動刪除時不掉 → 選項 2 + operator 層刪除閘門(改 reconcile)</li>
+          <li>best-effort → 選項 2</li>
         </ol>
       </li>
-      <li>B 的 Secret 暴露要不要寫進留言。</li>
+      <li>選項 2 的 Secret 暴露要不要寫進留言。</li>
       <li>選項 3(CSI)要不要提、要不要做 PoC;若做,走 inline(自寫 node plugin)還是 PVC 路線(generic ephemeral + 現成 provisioner 或自寫 Persistent 模式 driver)。</li>
     </ul>
   </div>
@@ -436,9 +437,9 @@ Pod 結束      → NodeUnpublishVolume → driver 卸載 bind mount,立即回�
   <h2>附錄:零碎釐清</h2>
   <ul>
     <li><strong>RustFS 沒有綁 PVC:</strong><code>historyserver/config/rustfs.yaml</code> 是 <code>Deployment</code>,沒有任何 <code>volumes</code>,連 emptyDir 都沒有。資料在容器檔案系統裡,容器 crash 重啟、Pod 重新排程都會遺失。驗證「Ray Pod 刪掉後 History Server 還查得到」時,要確認 RustFS 的 RESTARTS 是 0。</li>
-    <li><strong>emptyDir 為什麼存在:</strong>(1) 讓同一個 Pod 的多個容器共享檔案,這是原本 sidecar 用它的主因;(2) 容器重啟時資料還在;(3) Mode B 裡提供一個可預期的主機路徑。</li>
+    <li><strong>emptyDir 為什麼存在:</strong>(1) 讓同一個 Pod 的多個容器共享檔案,這是原本 sidecar 用它的主因;(2) 容器重啟時資料還在;(3) 選項 2 裡提供一個可預期的主機路徑。</li>
     <li><strong><code>medium: Memory</code> 的 emptyDir:</strong>網路上說「DaemonSet 完全讀不到」很可能是錯的。tmpfs 由 kubelet 掛在主機同一個路徑,DaemonSet 設了 <code>mountPropagation: HostToContainer</code>(<code>collector-daemonset.yaml:122</code>,見 <a href="https://kubernetes.io/docs/concepts/storage/volumes/#mount-propagation">mount propagation</a>)就看得到。正確說法是「資料不在磁碟上,用量算在 Pod 記憶體」(<a href="https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/#local-ephemeral-storage">resource management</a>)。</li>
-    <li><strong><code>/var/lib/kubelet</code> 不是固定路徑:</strong>可用 kubelet 的 <code>--root-dir</code> 改(<a href="https://kubernetes.io/docs/reference/command-line-tools-reference/kubelet/">kubelet 參考</a>),Mode B 的路徑要做成可設定。</li>
+    <li><strong><code>/var/lib/kubelet</code> 不是固定路徑:</strong>可用 kubelet 的 <code>--root-dir</code> 改(<a href="https://kubernetes.io/docs/reference/command-line-tools-reference/kubelet/">kubelet 參考</a>),選項 2 的路徑要做成可設定。</li>
     <li><strong>volume 的中文:</strong>K8s 官方簡中譯「卷」(PV = 持久卷,見<a href="https://kubernetes.io/zh-cn/docs/concepts/storage/volumes/">簡中版 Volumes 頁</a>);繁中沒有統一譯名,社群多直接說 volume。</li>
   </ul>
 

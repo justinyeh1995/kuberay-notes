@@ -197,7 +197,7 @@
   <p>K8s 1.24 以前的 dockershim 時代,是 Docker 把日誌寫到 <code>/var/lib/docker/containers/&lt;id&gt;/&lt;id&gt;-json.log</code>(json-file 格式),kubelet 再在 <code>/var/log/pods</code>(以及 <code>/var/log/containers</code>)建 symlink 指過去。所以 <code>/var/log/pods</code> 一直是 kubelet 對外的約定路徑,實際寫檔的人換過。</p>
 
   <h2>8. 跟 #5606 的關係</h2>
-  <p>History Server collector 要收的是 Ray 寫在 <code>/tmp/ray/session_*/logs</code> 的<strong>檔案樹</strong>,沒有經過 shim,所以落在容器檔案系統或 Pod 的 volume 裡。要從 Pod 外面讀,只能用 hostPath 或特權打穿節點層級(Mode A / B / CSI),或在 Pod 裡面放一個 sidecar。詳見 <a href="kuberay-issue5606-access-options-notes.html">Access Options</a> 第 2 節「根本原因」。</p>
+  <p>History Server collector 要收的是 Ray 寫在 <code>/tmp/ray/session_*/logs</code> 的<strong>檔案樹</strong>,沒有經過 shim,所以落在容器檔案系統或 Pod 的 volume 裡。要從 Pod 外面讀,只能用 hostPath 或特權打穿節點層級(選項 1 / 2 / 3),或在 Pod 裡面放一個 sidecar。詳見 <a href="kuberay-issue5606-access-options-notes.html">Access Options</a> 第 2 節「根本原因」。</p>
 
   <div class="note">
     <p><strong>查證狀態:</strong>本篇內容憑記憶整理,還沒對原始碼或官方文件逐條查證。特別是:CRI 欄位名稱(<code>log_directory</code> / <code>log_path</code>)、<code>kubectl logs</code> 是否由 kubelet 直接讀檔、PLEG / Evented PLEG 的細節、snapshotter 的實際路徑、dockershim 時代 symlink 的確切位置。</p>
