@@ -132,7 +132,7 @@
     <ul>
       <li><strong>建議方向:</strong>Survey 建議「要提供 DaemonSet 模式就用選項 1」。這次的判斷是企業環境會強力避免選項 1(每個租戶 namespace 都要放寬 PSA),而選項 2 也有全節點 Secret 暴露的問題(第 8 節),所以多評估了 CSI / PVC 路線(第 9 節)。</li>
       <li><strong><code>medium: Memory</code>:</strong>Survey 寫選項 2「看不到」。很可能是錯的:tmpfs 由 kubelet 掛在主機同一個路徑,DS 設了 <code>mountPropagation: HostToContainer</code> 就看得到(見附錄,未實驗)。</li>
-      <li><strong><code>STOP_ON</code> 預設值:</strong>Survey 記的是一律預設 <code>containers-exited</code>;現在改成依 mode 決定,emptydir 預設 <code>terminating</code>(第 6 節)。</li>
+      <li><strong><code>STOP_ON</code> 預設值:</strong>Survey 記的是一律預設 <code>containers-exited</code>;現在改成依選項決定,emptydir 預設 <code>terminating</code>(第 6 節)。</li>
     </ul>
   </div>
 
@@ -246,19 +246,26 @@
     <li><code>raycluster.yaml</code> 沒設定 <code>terminationGracePeriodSeconds</code>,預設 30 秒。</li>
   </ul>
 
-  <h2>6. PoC 的 <code>stopOn</code>:依 mode 決定預設值</h2>
-  <p>2026-12-11 決定並實作。PoC 的 <code>onPod</code>(<code>cmd/collector-daemonset/main.go</code>)原本預設 <code>stopOn=containers-exited</code>:等 Ray 容器全部結束才 final flush。</p>
+  <h2>6. PoC 的 <code>stopOn</code>:依選項決定預設值</h2>
+  <p>2026-12-11 決定,<strong>2026-12-17 才真正補進程式碼</strong>(12-12 版筆記寫「已實作」,但當時 branch 上沒有)。PoC 的 <code>onPod</code>(<code>cmd/collector-daemonset/main.go</code>)原本一律預設 <code>stopOn=containers-exited</code>:等 Ray 容器全部結束才 final flush。</p>
   <div class="tablewrap"><table>
-    <thead><tr><th>情況</th><th>final flush 時機</th><th>Ray 的 shutdown log</th></tr></thead>
+    <thead><tr><th>情況</th><th>final flush 時機</th><th>final flush 本身安全嗎</th><th>Ray 的 shutdown log</th></tr></thead>
     <tbody>
-      <tr><td>現在的 sidecar</td><td>SIGTERM 當下,跟 Ray 同時</td><td>之後寫的拿不到</td></tr>
-      <tr><td>選項 1 + <code>containers-exited</code></td><td>Ray 全部結束後</td><td><strong>拿得到</strong>(hostPath 留住檔案)</td></tr>
-      <tr><td>選項 2 + <code>containers-exited</code></td><td>Ray 全部結束後</td><td><strong>很可能整批拿不到</strong>(kubelet 已 <code>RemoveAll</code>)</td></tr>
-      <tr><td>選項 2 + <code>terminating</code></td><td>看到 <code>deletionTimestamp</code> 時</td><td>跟 sidecar 一樣</td></tr>
+      <tr><td>現在的 sidecar</td><td>SIGTERM 當下,跟 Ray 同時</td><td><strong>安全</strong>:sidecar 還在跑,Pod 就不算 terminated,emptyDir 不會被刪(grace period 內)</td><td>之後寫的拿不到</td></tr>
+      <tr><td>選項 1 + <code>containers-exited</code></td><td>Ray 全部結束後</td><td><strong>安全</strong>:hostPath 留住檔案</td><td><strong>拿得到</strong></td></tr>
+      <tr><td>選項 2 + <code>containers-exited</code></td><td>Ray 全部結束後</td><td><strong>很可能整批拿不到</strong>:kubelet 已 <code>RemoveAll</code></td><td>拿不到</td></tr>
+      <tr><td>選項 2 + <code>terminating</code></td><td>DaemonSet 從 informer 看到 <code>deletionTimestamp</code> 時(有延遲)</td><td><strong>在 race 裡</strong>:DaemonSet 撐不住 Pod,Ray 一結束 emptyDir 就被刪,上傳到一半也一樣</td><td>拿不到</td></tr>
     </tbody>
   </table></div>
-  <p><strong>改動:</strong>新增 <code>resolveStopOn(mode, stopOn)</code>,<code>emptydir</code> 預設 <code>terminating</code>、<code>hostpath</code> 預設 <code>containers-exited</code>;明確設定的值照用,但 <code>emptydir</code> + <code>containers-exited</code> 印警告;不合法的值直接 fatal(原本寫錯會默默當成 <code>containers-exited</code>)。</p>
-  <p><strong>帶去社群的說法:</strong>選項 2 能做到跟現在的 sidecar 一樣的保證,選項 1 能比 sidecar 更好。</p>
+  <p><strong>改動:</strong>新增 <code>resolveStopOn(mode, stopOn)</code>(<code>main.go</code>,測試在 <code>main_test.go</code>):</p>
+  <ul>
+    <li>沒設定(<code>--stop-on</code> / <code>STOP_ON</code> 都空):<code>emptydir</code> 預設 <code>terminating</code>,<code>hostpath</code> 預設 <code>containers-exited</code>。</li>
+    <li>明確設定的值照用,但 <code>emptydir</code> + <code>containers-exited</code> 印警告。</li>
+    <li>不合法的值直接 fatal。原本寫錯會默默當成 <code>containers-exited</code>。</li>
+  </ul>
+  <p><strong>選項 2 比 sidecar 弱,不是「一樣」:</strong>12-12 版寫「選項 2 + <code>terminating</code> 跟 sidecar 一樣」是錯的。兩者觸發時機差不多,但 sidecar 是 Pod 裡的容器,它在做 final flush 時 Pod 還沒 terminated,kubelet 不會清 emptyDir;DaemonSet 不在 Pod 裡,延長不了 Pod 的生命(第 4 節的原始碼鏈)。所以選項 2 連 final flush 本身都在 race 裡。</p>
+  <p class="cap">可能的補救(未實驗):emptyDir 在磁碟上時,DaemonSet 每次掃描就把 <code>session_latest/logs</code> 的檔案 hardlink 到自己的目錄。<code>RemoveAll</code> 只刪 kubelet 那一側的名字,inode 還在;Ray 之後寫進同一個檔案的內容也留得住。限制:兩個目錄要在同一個檔案系統,<code>medium: Memory</code> 不適用,最後一刻才建立的新檔仍會漏。</p>
+  <p><strong>帶去社群的說法:</strong>選項 1 比 sidecar 好(拿得到 shutdown log);選項 2 是 best-effort,比 sidecar 弱(final flush 本身也在 race 裡)。</p>
 
   <h2>7. 為什麼不直接用 DaemonSet + Fluent Bit</h2>
   <p class="q">DaemonSet 當 log collector 不是有標準解嗎?</p>
