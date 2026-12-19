@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Native Sidecar vs 現在的 Sidecar</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+TC:wght@400;500;700&display=swap">
+<style>
+  :root {
+    --bg: #F3F6F6;
+    --surface: #FFFFFF;
+    --ink: #14232B;
+    --muted: #55676F;
+    --rule: #D3DDDE;
+    --accent: #0B7A75;
+    --accent-soft: #DDF0EE;
+    --warn: #A94A16;
+    --warn-soft: #F7E6DB;
+    --code-bg: #E8EFEF;
+    --font-body: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0E191E;
+      --surface: #142229;
+      --ink: #E2ECEE;
+      --muted: #93A5AC;
+      --rule: #26383F;
+      --accent: #4FC3BB;
+      --accent-soft: #123A3A;
+      --warn: #F0965E;
+      --warn-soft: #3A2417;
+      --code-bg: #1A2B32;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0E191E;
+    --surface: #142229;
+    --ink: #E2ECEE;
+    --muted: #93A5AC;
+    --rule: #26383F;
+    --accent: #4FC3BB;
+    --accent-soft: #123A3A;
+    --warn: #F0965E;
+    --warn-soft: #3A2417;
+    --code-bg: #1A2B32;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-body);
+    font-size: 16px;
+    line-height: 1.75;
+    padding-inline: 16px;
+    padding-block: 40px 72px;
+  }
+  main { max-width: 760px; margin-inline: auto; }
+  h1, h2, h3 { text-wrap: balance; line-height: 1.3; }
+  h1 { font-size: 2rem; font-weight: 700; margin: 0 0 8px; }
+  h2 { font-size: 1.3rem; font-weight: 700; margin: 56px 0 12px; padding-top: 24px; border-top: 1px solid var(--rule); }
+  h3 { font-size: 1.05rem; font-weight: 700; margin: 28px 0 6px; }
+  p { margin: 0 0 14px; max-width: 68ch; }
+  a { color: var(--accent); text-underline-offset: 3px; }
+  a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  code { font-family: var(--font-mono); font-size: 0.86em; background: var(--code-bg); padding: 1px 6px; border-radius: 4px; }
+  ul, ol { padding-left: 1.3em; margin: 0 0 14px; max-width: 68ch; }
+  li { margin-bottom: 6px; }
+
+  .meta { font-family: var(--font-mono); font-size: 0.78rem; color: var(--muted); letter-spacing: 0.02em; margin-bottom: 24px; }
+  .eyebrow { font-family: var(--font-mono); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); margin: 0 0 8px; }
+
+  .verdict { background: var(--accent-soft); border-radius: 6px; padding: 18px 20px; margin: 20px 0 8px; }
+  .verdict p:last-child, .verdict ul:last-child { margin-bottom: 0; }
+  .verdict strong { color: var(--accent); }
+
+  .q { font-weight: 700; margin: 32px 0 6px; }
+  .q::before { content: "Q  "; font-family: var(--font-mono); font-size: 0.78rem; color: var(--accent); letter-spacing: 0.06em; }
+
+  pre { background: var(--code-bg); border-radius: 6px; padding: 14px 16px; overflow-x: auto; margin: 0 0 16px; font-size: 0.82rem; line-height: 1.6; }
+  pre code { background: none; padding: 0; font-size: inherit; }
+  .cap { font-family: var(--font-mono); font-size: 0.74rem; color: var(--muted); margin: 0 0 6px; }
+
+  .tablewrap { overflow-x: auto; margin: 8px 0 16px; border: 1px solid var(--rule); border-radius: 6px; background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; min-width: 560px; font-size: 0.88rem; line-height: 1.55; }
+  th, td { text-align: left; vertical-align: top; padding: 10px 14px; border-bottom: 1px solid var(--rule); }
+  th { font-family: var(--font-mono); font-weight: 500; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+  tr:last-child td { border-bottom: none; }
+
+  .note { border-left: 3px solid var(--warn); background: var(--warn-soft); padding: 12px 16px; margin: 16px 0; border-radius: 0 6px 6px 0; }
+  .note p:last-child, .note ul:last-child { margin-bottom: 0; }
+
+  @media (max-width: 480px) {
+    h1 { font-size: 1.6rem; }
+    body { padding-block: 28px 56px; }
+  }
+
+  .tl { border: 1px solid var(--rule); background: var(--surface); border-radius: 6px; padding: 14px 16px; margin: 12px 0 16px; }
+  .lane { display: grid; grid-template-columns: 76px 1fr; align-items: center; margin-top: 8px; font-family: var(--font-mono); font-size: 0.78rem; }
+  .track { position: relative; height: 32px; background: var(--code-bg); border-radius: 4px; }
+  .track > * { position: absolute; font-style: normal; line-height: 32px; white-space: nowrap; }
+  .track i { box-sizing: border-box; height: 32px; padding-left: 8px; border-radius: 4px; overflow: hidden; }
+  .track .ray { background: var(--warn-soft); }
+  .track .run { background: var(--accent-soft); }
+  .track .col { background: var(--accent); color: var(--surface); }
+  .track em { color: var(--muted); }
+  .mk { color: var(--warn); }
+</style>
+</head>
+<body>
+<main>
+  <p class="eyebrow">History Server · collector · 延伸自 issue #5606</p>
+  <h1>Native Sidecar 跟現在的 Sidecar 差在哪</h1>
+  <p class="meta">整理自 2026-12-19 的問答,實驗在 2026-12-18 · 相關筆記:<a href="kuberay-issue5606-access-options-notes.html">Issue 5606 Access Options &amp; Trade-offs</a>(第 5 節:現在的 sidecar 也有尾端 race) · <a href="kuberay-k8s-kubelet-runtime-notes.html">kubelet &amp; Container Runtime</a></p>
+
+  <div class="verdict">
+    <p><strong>一句話:</strong>差別在 Kubernetes 知不知道它是 sidecar。現在的 collector 對 Kubernetes 來說只是另一個普通容器,會跟 Ray <strong>同時</strong>收到 SIGTERM;native sidecar 要等 Ray <strong>結束後</strong>才收到,所以收得到 Ray 關閉時寫的東西。</p>
+    <ul>
+      <li>只搬位置不夠:最後一次 dashboard 快照會不見,要搭配第 4 節的四個條件。</li>
+      <li>它仍然是每個 Ray Pod 一個 collector,不會減少容器數量。</li>
+    </ul>
+  </div>
+
+  <h2>1. YAML 只差位置和一行</h2>
+  <p>現在的 collector 放在 <code>containers</code>,跟 Ray 地位相同:</p>
+<pre><code>containers:
+- name: ray-head
+- name: collector</code></pre>
+  <p>Native sidecar 放在 <code>initContainers</code>,再加一行 <code>restartPolicy: Always</code>:</p>
+<pre><code>initContainers:
+- name: collector
+  restartPolicy: Always   # 這行讓它變成 sidecar
+containers:
+- name: ray-head</code></pre>
+  <p>一般的 init container 要跑完、結束,主容器才會啟動。加了這行,它會一直跑,陪著主容器到最後。</p>
+  <div class="note"><p><strong>用詞:</strong>現在的 collector 是使用者自己寫在 RayCluster YAML 裡的(例如 <code>historyserver/config/raycluster.yaml</code>),不是 operator 自動 inject 的。</p></div>
+
+  <h2>2. 行為比較</h2>
+  <div class="tablewrap"><table>
+    <thead><tr><th></th><th>現在的 sidecar</th><th>Native sidecar</th></tr></thead>
+    <tbody>
+      <tr><td>啟動</td><td>跟 Ray 差不多同時</td><td><strong>比 Ray 先</strong></td></tr>
+      <tr><td>刪除 Pod 時</td><td>跟 Ray <strong>同時</strong>收到 SIGTERM</td><td><strong>Ray 結束後</strong>才收到 SIGTERM</td></tr>
+      <tr><td>Ray 關閉時寫的東西</td><td>會漏掉</td><td>收得到</td></tr>
+      <tr><td>共用 <code>/tmp/ray</code> 的 emptyDir</td><td>是</td><td>是</td></tr>
+      <tr><td>每個 Ray Pod 一個 collector</td><td>是</td><td>是</td></tr>
+      <tr><td>Kubernetes 版本</td><td>沒有額外要求</td><td>1.29 以上</td></tr>
+    </tbody>
+  </table></div>
+
+  <h2>3. 刪除 Pod 時的順序</h2>
+  <p>示意圖,沒有照時間比例畫。時間由左到右,<b class="mk">◆</b> 是 Ray 關閉途中寫的 log 或 event。</p>
+  <div class="tl" role="img" aria-label="現在的 sidecar:collector 在刪除後很快上傳完並結束,Ray 之後寫的 log 沒有人收。">
+    <p class="cap">現在的 sidecar:collector 先走,◆ 沒人收</p>
+    <div class="lane"><span>Ray</span><div class="track"><i class="ray" style="left:0;width:75%">關閉中</i><b class="mk" style="left:50%">◆</b></div></div>
+    <div class="lane"><span>collector</span><div class="track"><i class="col" style="left:0;width:30%">最後上傳</i><em style="left:32%">已結束</em></div></div>
+  </div>
+  <div class="tl" role="img" aria-label="Native sidecar:collector 在 Ray 關閉期間繼續執行,Ray 結束後才做最後上傳,所以收得到 Ray 關閉時寫的 log。">
+    <p class="cap">Native sidecar:Ray 先走,collector 最後才上傳</p>
+    <div class="lane"><span>Ray</span><div class="track"><i class="ray" style="left:0;width:70%">關閉中</i><b class="mk" style="left:50%">◆</b></div></div>
+    <div class="lane"><span>collector</span><div class="track"><i class="run" style="left:0;width:70%">繼續跑</i><i class="col" style="left:70%;width:30%">最後上傳</i></div></div>
+  </div>
+  <p>兩者共用同一個 Pod 的 grace period。Ray 關得越慢,留給 native sidecar 上傳的時間就越少。</p>
+
+  <h2>4. 要搭配的四個條件</h2>
+  <div class="tablewrap"><table>
+    <thead><tr><th>條件</th><th>為什麼</th></tr></thead>
+    <tbody>
+      <tr><td>head 用 <code>preStop</code> 抓最後一次 dashboard 快照</td><td>collector 收到 SIGTERM 時 Ray 已經結束,dashboard 也關了。<code>preStop</code> 在刪除一開始就執行,那時 dashboard 還在。</td></tr>
+      <tr><td>啟動等待時間拉長(現在是 60 秒)</td><td>collector 比 Ray 先啟動,等不到 Ray 就會自己結束,然後被重啟。</td></tr>
+      <tr><td><code>terminationGracePeriodSeconds: 60</code></td><td>實驗中 Ray worker 多半用滿預設的 30 秒才被強制結束,collector 只剩約 2 秒可以上傳。</td></tr>
+      <tr><td>Kubernetes 1.29 以上</td><td>實測 1.27.13 和 1.28.9 會丟掉 <code>restartPolicy</code>,collector 變成一般 init container,Pod 卡在 <code>Init:0/1</code>。1.29.0 正常。</td></tr>
+    </tbody>
+  </table></div>
+  <p>前兩項要改 collector 程式碼,後兩項是部署設定。PoC 的做法是加一個 <code>/prestop</code> endpoint,和一個環境變數 <code>RAY_COLLECTOR_STARTUP_TIMEOUT</code>。</p>
+
+  <h2>5. 實驗結果</h2>
+  <p>環境:單節點 kind、Kubernetes 1.35.0、Ray 2.58.0、RustFS。每格是「成功次數 / 執行次數」。</p>
+  <div class="tablewrap"><table>
+    <thead><tr><th>刪除叢集後,儲存空間裡有沒有</th><th>現在的 sidecar</th><th>只搬位置</th><th>搬位置 + 改 collector</th></tr></thead>
+    <tbody>
+      <tr><td>Ray 關閉途中寫的標記 log 和 event</td><td>0/5</td><td><strong>5/5</strong></td><td><strong>5/5</strong></td></tr>
+      <tr><td>最後一次 dashboard 快照</td><td><strong>5/5</strong></td><td>0/5</td><td><strong>5/5</strong></td></tr>
+    </tbody>
+  </table></div>
+  <div class="note">
+    <p><strong>「標記」是什麼:</strong>測試腳本掛在 Ray 容器的 <code>preStop</code>,在刪除後約 5 秒寫一個檔案、送一個 event。它們不是 Ray 自己產生的 log。所以 0/5 和 5/5 證明的是<strong>順序機制有效</strong>,不代表平常會漏掉多少 log。</p>
+  </div>
+  <p>其他觀察,執行次數比較少:</p>
+  <ul>
+    <li><strong>Ray 晚 90 秒啟動(各 1 次):</strong>worker 的 collector,現在的 sidecar 重啟 0 次、只搬位置 1 次、改過之後 0 次。head 的 collector 在前兩種都重啟 1 次,改過之後 0 次。</li>
+    <li><strong>關閉時多寫 500 MB(只搬位置):</strong>grace period 30 秒時,3 次都沒傳完;60 秒時,3 次都傳完,最後上傳約 6.3 秒。</li>
+  </ul>
+  <p><strong>還沒測:</strong>真正的 S3、GKE Autopilot、改過的 collector 搭配 60 秒 grace period。</p>
+
+  <h2>6. 跟 DaemonSet 的分別</h2>
+  <p>兩者解決的是不同問題:</p>
+  <ul>
+    <li><strong>Native sidecar</strong> 解決「Ray 關閉時漏 log」。</li>
+    <li><strong>DaemonSet</strong> 解決「不想每個 Ray Pod 都帶一個 collector」。選項 1(hostPath)也收得到關閉時的 log,但需要 hostPath,GKE Autopilot 不允許(見 <a href="kuberay-issue5606-access-options-notes.html">Access Options</a> 第 8 節)。</li>
+  </ul>
+  <p>目前的建議:現在的 sidecar 維持預設,native sidecar 先當選用;等 KubeRay 的最低版本要求到 Kubernetes 1.29,再改成預設。這是我的建議,maintainer 還沒有決定。</p>
+
+  <h2>參考資料</h2>
+  <ul>
+    <li><a href="https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/">K8s: Sidecar Containers</a></li>
+    <li><a href="https://github.com/kuberay-project/kuberay/issues/5606">kuberay #5606</a></li>
+    <li>PoC:本機 branch <code>poc/native-sidecar-collector</code>(commit <code>b587004a</code>,沒有 push),測試腳本和原始結果在 <code>historyserver/hack/native-sidecar-pilot/</code></li>
+  </ul>
+</main>
+</body>
+</html>
